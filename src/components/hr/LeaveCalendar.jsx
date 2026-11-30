@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { format, parseISO, startOfWeek, endOfWeek, isWeekend } from 'date-fns';
-import { daysBetween, awayOn, typeMeta, iso, todayIso } from '../../utils/leave.js';
+import { daysBetween, awayOn, typeMeta, iso, todayIso, HOLIDAY_STYLE } from '../../utils/leave.js';
 
 const MAX_CHIPS = 4;
 
@@ -9,7 +9,7 @@ const MAX_CHIPS = 4;
  * type, plus a small "x in" count. Click a chip to open the request, or the
  * empty part of a day to request leave starting that day.
  */
-export default function LeaveCalendar({ requests, people, from, to, nameById, onOpen, onNew }) {
+export default function LeaveCalendar({ requests, people, from, to, nameById, holidays = {}, onOpen, onNew }) {
   const [expanded, setExpanded] = useState(null);
   const month = from.slice(0, 7);
   const today = todayIso();
@@ -47,13 +47,18 @@ export default function LeaveCalendar({ requests, people, from, to, nameById, on
                 <span className={`text-xs ${d === today ? 'rounded-full bg-emerald-600 px-1.5 font-bold text-white' : inMonth ? 'font-medium text-gray-700' : ''}`}>
                   {format(parseISO(d), 'd')}
                 </span>
-                {inMonth && people.length > 0 && (
+                {inMonth && people.length > 0 && !holidays[d] && (
                   <span className={`text-[10px] ${awayPeople === 0 ? 'text-emerald-700' : awayPeople >= 2 ? 'text-amber-700 font-semibold' : 'text-gray-500'}`}>
                     {people.length - awayPeople} in
                   </span>
                 )}
               </div>
               <div className="space-y-0.5">
+                {holidays[d] && (
+                  <div title={`Public holiday — ${holidays[d]}`} className={`truncate rounded px-1 py-px text-[10px] font-medium ${HOLIDAY_STYLE.chip} ${inMonth ? '' : 'opacity-60'}`}>
+                    {holidays[d]}
+                  </div>
+                )}
                 {list.map((r) => {
                   const t = typeMeta(r.leave_type);
                   return (

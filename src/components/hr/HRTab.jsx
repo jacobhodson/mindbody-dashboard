@@ -8,6 +8,7 @@ import {
 } from 'date-fns';
 import { useLeave } from '../../utils/useLeave.js';
 import { useAllStaff } from '../../utils/useAllStaff.js';
+import { usePublicHolidays } from '../../utils/usePublicHolidays.js';
 import {
   LEAVE_TYPES, LEAVE_STATUSES, typeMeta, iso, overlaps, formatRange, plannerStaff,
 } from '../../utils/leave.js';
@@ -18,6 +19,7 @@ import LeaveCalendar from './LeaveCalendar.jsx';
 import LeaveTable from './LeaveTable.jsx';
 import LeaveStats from './LeaveStats.jsx';
 import LeaveBalances from './LeaveBalances.jsx';
+import PublicHolidays from './PublicHolidays.jsx';
 
 const VIEWS = [
   { key: 'availability', label: 'Availability', Icon: Grid3x3 },
@@ -58,6 +60,7 @@ const savePref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* igno
  */
 export default function HRTab({ staff, isManager }) {
   const leave = useLeave();
+  const ph = usePublicHolidays();
   const { staffList } = useAllStaff();
   const people = useMemo(() => plannerStaff(staffList), [staffList]);
   const nameById = useMemo(() => Object.fromEntries(staffList.map((s) => [s.id, s.full_name])), [staffList]);
@@ -124,7 +127,7 @@ export default function HRTab({ staff, isManager }) {
   const filtersOn = personIds.length > 0 || types.length > 0 || statuses.length !== 2 || !statuses.includes('approved') || q;
 
   const viewProps = {
-    requests: filtered, people: shownPeople, from, to, nameById, staff, isManager,
+    requests: filtered, people: shownPeople, from, to, nameById, staff, isManager, holidays: ph.byDate,
     onOpen: openRequest, onNew: openNew,
   };
 
@@ -276,6 +279,8 @@ export default function HRTab({ staff, isManager }) {
 
       <LeaveBalances people={people} requests={leave.requests} staff={staff} isManager={isManager} />
 
+      <PublicHolidays {...ph} isManager={isManager} />
+
       {form && (
         <LeaveForm
           request={formRequest}
@@ -284,6 +289,7 @@ export default function HRTab({ staff, isManager }) {
           staffList={people}
           isManager={isManager}
           nameById={nameById}
+          holidays={ph.byDate}
           onSave={(fields) => (formRequest ? leave.updateRequest(formRequest.id, fields) : leave.createRequest(fields))}
           onDelete={() => leave.deleteRequest(formRequest.id)}
           onClose={() => setForm(null)}
@@ -314,6 +320,7 @@ function Legend() {
         <span key={t.key} className="flex items-center gap-1"><span className={`inline-block h-3 w-3 rounded-sm ${t.bar}`} /> {t.label}</span>
       ))}
       <span className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-sm bg-sky-500 leave-pending" /> Pending approval (striped)</span>
+      <span className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-sm bg-violet-100 border border-violet-200" /> Public holiday</span>
     </div>
   );
 }

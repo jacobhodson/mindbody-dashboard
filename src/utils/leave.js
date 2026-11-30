@@ -33,11 +33,22 @@ export function daysBetween(from, to) {
   return out;
 }
 
-/** Mon–Fri count between two dates — the default "work days" for a request. */
-export function weekdayCount(from, to) {
+/**
+ * Mon–Fri count between two dates, skipping public holidays (`holidays` maps
+ * ISO date → name) — the default "work days" for a request.
+ */
+export function weekdayCount(from, to, holidays = {}) {
   if (!from || !to || to < from) return 0;
-  return daysBetween(from, to).filter((d) => !isWeekend(parseISO(d))).length;
+  return daysBetween(from, to).filter((d) => !isWeekend(parseISO(d)) && !holidays[d]).length;
 }
+
+// Shared look for public-holiday days across the planner views.
+export const HOLIDAY_STYLE = {
+  head: 'bg-violet-100',
+  cell: 'bg-violet-100 border-violet-200',
+  chip: 'bg-violet-100 text-violet-800 border border-violet-200',
+  shade: 'bg-violet-50',
+};
 
 /** Does a request touch any day in [from, to]? (ISO strings compare correctly.) */
 export const overlaps = (r, from, to) => r.start_date <= to && r.end_date >= from;

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { format, parseISO, isWeekend } from 'date-fns';
-import { daysBetween, typeMeta, todayIso, STATUS_BY_KEY } from '../../utils/leave.js';
+import { daysBetween, typeMeta, todayIso, STATUS_BY_KEY, HOLIDAY_STYLE } from '../../utils/leave.js';
 
 export const dayWidth = (n) => (n <= 7 ? 72 : n <= 14 ? 44 : n <= 31 ? 30 : n <= 92 ? 22 : 16);
 
@@ -11,7 +11,7 @@ export const dayWidth = (n) => (n <= 7 ? 72 : n <= 14 ? 44 : n <= 31 ? 30 : n <=
  * many are in each day. Click a green cell to book that person off from that
  * day; click a coloured one to open the request.
  */
-export default function AvailabilityGrid({ requests, people, from, to, staff, isManager, onOpen, onNew }) {
+export default function AvailabilityGrid({ requests, people, from, to, staff, isManager, holidays = {}, onOpen, onNew }) {
   const days = useMemo(() => daysBetween(from, to), [from, to]);
   const w = dayWidth(days.length);
   const today = todayIso();
@@ -62,14 +62,16 @@ export default function AvailabilityGrid({ requests, people, from, to, staff, is
             <th className={`${nameCol} py-1 text-left text-[11px] text-gray-500 font-normal`}>Team member</th>
             {days.map((d) => {
               const dt = parseISO(d);
+              const hol = holidays[d];
               return (
                 <th
                   key={d}
                   style={{ width: w, minWidth: w }}
-                  className={`border-b border-gray-200 py-1 text-center font-normal ${isWeekend(dt) ? 'bg-gray-50' : ''} ${d === today ? 'bg-emerald-50' : ''}`}
+                  title={hol ? `Public holiday — ${hol}` : undefined}
+                  className={`border-b border-gray-200 py-1 text-center font-normal ${hol ? HOLIDAY_STYLE.head : isWeekend(dt) ? 'bg-gray-50' : ''} ${d === today ? 'bg-emerald-50' : ''}`}
                 >
                   {w >= 22 && <div className="text-[9px] uppercase text-gray-400">{format(dt, w >= 44 ? 'EEE' : 'EEEEE')}</div>}
-                  <div className={`text-[11px] ${d === today ? 'font-bold text-emerald-700' : 'text-gray-700'}`}>{format(dt, 'd')}</div>
+                  <div className={`text-[11px] ${d === today ? 'font-bold text-emerald-700' : hol ? 'font-semibold text-violet-800' : 'text-gray-700'}`}>{format(dt, 'd')}</div>
                 </th>
               );
             })}
@@ -81,8 +83,8 @@ export default function AvailabilityGrid({ requests, people, from, to, staff, is
               const inCount = people.length - away;
               const tone = away === 0 ? 'text-emerald-700' : away === 1 ? 'text-gray-700' : away === 2 ? 'text-amber-700 bg-amber-50' : 'text-red-700 bg-red-50';
               return (
-                <th key={d} className={`border-b border-gray-200 py-1 text-center text-[11px] font-semibold ${tone}`} title={`${inCount} in, ${away} away`}>
-                  {inCount}
+                <th key={d} className={`border-b border-gray-200 py-1 text-center text-[11px] font-semibold ${holidays[d] ? `${HOLIDAY_STYLE.head} text-violet-800` : tone}`} title={holidays[d] ? `Public holiday — ${holidays[d]}` : `${inCount} in, ${away} away`}>
+                  {holidays[d] ? (w >= 22 ? 'PH' : '·') : inCount}
                 </th>
               );
             })}
@@ -97,6 +99,19 @@ export default function AvailabilityGrid({ requests, people, from, to, staff, is
                 {days.map((d) => {
                   const r = cellMap[p.id]?.[d];
                   const weekend = isWeekend(parseISO(d));
+                  const hol = holidays[d];
+                  if (!r && hol) {
+                    return (
+                      <td key={d} className="border-b border-gray-100 p-px">
+                        <div
+                          title={`Public holiday — ${hol}`}
+                          className={`flex h-6 w-full items-center justify-center rounded-sm border text-[9px] font-semibold text-violet-700 ${HOLIDAY_STYLE.cell} ${d === today ? 'ring-1 ring-violet-600' : ''}`}
+                        >
+                          {w >= 30 && 'PH'}
+                        </div>
+                      </td>
+                    );
+                  }
                   if (!r) {
                     return (
                       <td key={d} className="border-b border-gray-100 p-px">

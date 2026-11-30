@@ -12,7 +12,7 @@ const label = 'block text-xs font-medium text-gray-600 mb-1';
  * updated". Editing the dates/type of a decided request sends it back to
  * pending (the DB trigger enforces this for non-managers).
  */
-export default function LeaveForm({ request, defaults, staff, staffList, isManager, nameById, onSave, onDelete, onClose }) {
+export default function LeaveForm({ request, defaults, staff, staffList, isManager, nameById, holidays = {}, onSave, onDelete, onClose }) {
   const isNew = !request;
   const canEdit = isNew || isManager || request.staff_id === staff?.id;
   const [f, setF] = useState(() => ({
@@ -29,7 +29,8 @@ export default function LeaveForm({ request, defaults, staff, staffList, isManag
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState(null);
 
-  const autoDays = weekdayCount(f.start_date, f.end_date);
+  const autoDays = weekdayCount(f.start_date, f.end_date, holidays);
+  const holidayCount = weekdayCount(f.start_date, f.end_date) - autoDays;
   const workDays = daysTouched ? f.work_days : autoDays;
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
   const setStart = (e) => {
@@ -130,7 +131,7 @@ export default function LeaveForm({ request, defaults, staff, staffList, isManag
               className={input}
             />
             <p className="mt-1 text-[11px] text-gray-500">
-              Mon–Fri in this range: {autoDays}.{' '}
+              Mon–Fri in this range{holidayCount > 0 && `, minus ${holidayCount} public holiday${holidayCount === 1 ? '' : 's'}`}: {autoDays}.{' '}
               {daysTouched && canEdit && (
                 <button type="button" onClick={() => setDaysTouched(false)} className="text-emerald-700 hover:underline">Use that</button>
               )}

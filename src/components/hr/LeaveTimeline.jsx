@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { format, parseISO, isWeekend, differenceInCalendarDays } from 'date-fns';
-import { daysBetween, typeMeta, todayIso, formatRange } from '../../utils/leave.js';
+import { daysBetween, typeMeta, todayIso, formatRange, HOLIDAY_STYLE } from '../../utils/leave.js';
 import { dayWidth } from './AvailabilityGrid.jsx';
 
 const LANE_H = 26;
@@ -11,7 +11,7 @@ const NAME_W = 120;
  * its dates (clipped to the period). Overlapping blocks for the same person
  * stack into extra lanes.
  */
-export default function LeaveTimeline({ requests, people, from, to, onOpen }) {
+export default function LeaveTimeline({ requests, people, from, to, holidays = {}, onOpen }) {
   const days = useMemo(() => daysBetween(from, to), [from, to]);
   const w = Math.max(dayWidth(days.length), 18);
   const today = todayIso();
@@ -54,7 +54,8 @@ export default function LeaveTimeline({ requests, people, from, to, onOpen }) {
               <div
                 key={d}
                 style={{ width: w }}
-                className={`shrink-0 py-1 text-center ${isWeekend(dt) ? 'bg-gray-50' : ''} ${first ? 'border-l border-gray-300' : ''}`}
+                title={holidays[d] ? `Public holiday — ${holidays[d]}` : undefined}
+                className={`shrink-0 py-1 text-center ${holidays[d] ? HOLIDAY_STYLE.head : isWeekend(dt) ? 'bg-gray-50' : ''} ${first ? 'border-l border-gray-300' : ''}`}
               >
                 <div className="h-3 text-[9px] font-semibold text-gray-500 whitespace-nowrap overflow-visible">{first ? format(dt, 'MMM') : ''}</div>
                 <div className={`text-[10px] ${d === today ? 'font-bold text-emerald-700' : 'text-gray-600'}`}>
@@ -72,8 +73,8 @@ export default function LeaveTimeline({ requests, people, from, to, onOpen }) {
             </div>
             <div className="relative" style={{ width: totalW, height: lanes * LANE_H + 6 }}>
               {/* weekend shading + today line */}
-              {days.map((d, i) => isWeekend(parseISO(d)) && (
-                <div key={d} className="absolute inset-y-0 bg-gray-50" style={{ left: i * w, width: w }} />
+              {days.map((d, i) => (holidays[d] || isWeekend(parseISO(d))) && (
+                <div key={d} className={`absolute inset-y-0 ${holidays[d] ? HOLIDAY_STYLE.shade : 'bg-gray-50'}`} style={{ left: i * w, width: w }} title={holidays[d] ? `Public holiday — ${holidays[d]}` : undefined} />
               ))}
               {todayIdx >= 0 && <div className="absolute inset-y-0 w-px bg-emerald-500" style={{ left: todayIdx * w + w / 2 }} />}
               {bars.map(({ r, lane, left, width, clippedL, clippedR }) => {
