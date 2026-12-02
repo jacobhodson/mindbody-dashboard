@@ -38,6 +38,12 @@
 .playbook-prose pre code { background: none; padding: 0; }
 .playbook-prose .playbook-embed { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 0.5rem; overflow: hidden; background: theme('colors.gray.100'); }
 .playbook-prose .playbook-embed iframe { position: absolute; inset: 0; width: 100%; height: 100%; }
+.playbook-prose .tableWrapper { overflow-x: auto; }
+.playbook-prose table { border-collapse: collapse; width: 100%; font-size: 0.875rem; }
+.playbook-prose th, .playbook-prose td { border: 1px solid theme('colors.gray.200'); padding: 0.4em 0.6em; vertical-align: top; text-align: left; min-width: 6rem; }
+.playbook-prose th { background: theme('colors.gray.50'); font-weight: 600; color: theme('colors.gray.900'); }
+.playbook-prose td > p, .playbook-prose th > p { margin: 0; }
+.playbook-prose .selectedCell { background: theme('colors.emerald.50'); }
 .playbook-prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: theme('colors.gray.400'); float: left; height: 0; pointer-events: none; }
 
 /* HR leave planner: pending (not yet approved) leave is drawn striped. */

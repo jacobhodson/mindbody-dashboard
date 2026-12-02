@@ -1,31 +1,14 @@
 import { useRef, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
-import Link from '@tiptap/extension-link';
-import Image from '@tiptap/extension-image';
-import TaskList from '@tiptap/extension-task-list';
-import TaskItem from '@tiptap/extension-task-item';
-import Placeholder from '@tiptap/extension-placeholder';
 import {
   Bold, Italic, Underline as UnderlineIcon, Heading2, Heading3, List, ListOrdered, ListChecks,
-  Quote, Minus, Link2, ImagePlus, Video, Undo2, Redo2, Loader2,
+  Quote, Minus, Table2, Link2, ImagePlus, Video, Undo2, Redo2, Loader2,
 } from 'lucide-react';
-import { Embed, toEmbedUrl } from './embedNode.js';
+import { toEmbedUrl } from './embedNode.js';
+import { playbookExtensions } from './extensions.js';
 import { uploadPlaybookImage } from '../../utils/usePlaybook.js';
 
-function extensions({ editable, placeholder }) {
-  return [
-    StarterKit.configure({ heading: { levels: [2, 3] } }),
-    Underline,
-    Link.configure({ openOnClick: !editable, autolink: true, HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer' } }),
-    Image,
-    TaskList,
-    TaskItem.configure({ nested: true }),
-    Embed,
-    ...(editable ? [Placeholder.configure({ placeholder })] : []),
-  ];
-}
+const extensions = playbookExtensions;
 
 /** Read-only render of a page's Tiptap JSON — same schema as the editor, so it always matches. */
 export function PlaybookContent({ content }) {
@@ -114,6 +97,7 @@ export default function PlaybookEditor({ content, onChange }) {
     [ListChecks, 'Checklist', () => editor.chain().focus().toggleTaskList().run(), editor.isActive('taskList')],
     [Quote, 'Callout / quote', () => editor.chain().focus().toggleBlockquote().run(), editor.isActive('blockquote')],
     [Minus, 'Divider', () => editor.chain().focus().setHorizontalRule().run(), false],
+    [Table2, 'Table', () => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), editor.isActive('table')],
     null,
     [Link2, 'Link', setLink, editor.isActive('link')],
     [ImagePlus, 'Image', () => fileRef.current?.click(), false],
