@@ -12,15 +12,21 @@ export const TEAM_METRICS = [
   { key: 'taskRate',     label: 'Task Completion',  format: (n) => (n == null ? '–' : `${Math.round(n)}%`) },
 ];
 
-// LER colour bands, used everywhere an LER figure is shown (Team tab): 3x or more is green, 2.5x up to 3x is orange, under 2.5x is red.
+// Default LER colour bands (Team tab): 3x or more is green, 2.5x up to 3x is orange, under 2.5x is red. A person can have their own
+// targets instead ({ greenAt, orangeAt }, see useLerTargets.js) — pass theirs as `target`; the Team total always uses the defaults.
 // Judged on the real value, not the rounded display, so 2.96x reads orange.
 export const LER_GREEN_AT  = 3;
 export const LER_ORANGE_AT = 2.5;
-export function lerTone(n) {
+const DEFAULT_LER_TARGET = { greenAt: LER_GREEN_AT, orangeAt: LER_ORANGE_AT };
+export function lerTone(n, target) {
   if (n == null || Number.isNaN(Number(n))) return '';
-  return n >= LER_GREEN_AT ? 'text-emerald-600' : n >= LER_ORANGE_AT ? 'text-orange-600' : 'text-red-600';
+  const { greenAt, orangeAt } = target || DEFAULT_LER_TARGET;
+  return n >= greenAt ? 'text-emerald-600' : n >= orangeAt ? 'text-orange-600' : 'text-red-600';
 }
-export const LER_KEY_TEXT = 'Colour key: green 3x+, orange 2.5x to under 3x, red under 2.5x.';
+export function lerKeyText(target) {
+  const { greenAt, orangeAt } = target || DEFAULT_LER_TARGET;
+  return `Colour key: green ${greenAt}x+, orange ${orangeAt}x to under ${greenAt}x, red under ${orangeAt}x.`;
+}
 
 // Simple mean of the values that exist — null/undefined months (a coach who
 // hadn't started yet, a month with no tasks assigned) are skipped rather than

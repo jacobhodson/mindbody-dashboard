@@ -43,8 +43,8 @@ export default function TeamWholePage({ isManager, currentStaffId, ptData, ptLoa
   const [mode, setMode]     = useState(initialMode); // 'coach' | 'metric' | 'group' | 'pt' | 'caseload' | 'wages'
   const [period, setPeriod] = useState(monthKeyFor(new Date())); // 'm:yyyy-MM' (By Coach's month)
 
-  const { staffList, reloadStaff, monthlyRows, reloadMonthly, rollingLatest, reloadRolling, statsFor, loading } = team;
-  const shared = { staffList, monthlyRows, rollingLatest, statsFor, period, year, loading };
+  const { staffList, reloadStaff, monthlyRows, reloadMonthly, rollingLatest, reloadRolling, statsFor, loading, lerTargets, onSaveLerTarget, onClearLerTarget } = team;
+  const shared = { staffList, monthlyRows, rollingLatest, statsFor, period, year, loading, lerTargets, onSaveLerTarget, onClearLerTarget };
 
   return (
     <div className="space-y-6">

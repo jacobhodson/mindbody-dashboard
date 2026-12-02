@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { format } from 'date-fns';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, LabelList, ResponsiveContainer } from 'recharts';
-import { TEAM_METRICS, valueForMetric, mean, lerTone, LER_KEY_TEXT } from '../utils/teamMetrics.js';
+import { TEAM_METRICS, valueForMetric, mean, lerTone, lerKeyText } from '../utils/teamMetrics.js';
 import { ROLLING_KEY, monthKeyFor, snapshotRowFor, periodRange } from '../utils/snapshotPeriods.js';
 
 const RECENT_COLOR = '#059669'; // emerald-600, matches the app's accent
@@ -23,7 +23,7 @@ const RECENT_MONTHS = 3;
 //
 // Everything except task completion comes from the snapshot tables; task
 // completion is computed from task_completions for each month's date range.
-export default function TeamByMetric({ staffList, monthlyRows, rollingLatest, statsFor, year, loading }) {
+export default function TeamByMetric({ staffList, monthlyRows, rollingLatest, statsFor, year, loading, lerTargets }) {
   const [metricKey, setMetricKey] = useState('ler');
   const metric = TEAM_METRICS.find((m) => m.key === metricKey);
 
@@ -98,7 +98,7 @@ export default function TeamByMetric({ staffList, monthlyRows, rollingLatest, st
   const recentLabel = `Last ${recent.length === 1 ? 'month' : `${recent.length} months`} avg`;
 
   // LER figures are colour-coded (green / orange / red); other metrics keep their normal text colour.
-  const toneFor = (v, fallback) => (metricKey === 'ler' && v != null ? lerTone(v) : fallback);
+  const toneFor = (v, fallback, staffId) => (metricKey === 'ler' && v != null ? lerTone(v, lerTargets[staffId]) : fallback);
 
   const labelProps = { position: 'top', fontSize: 10, fill: '#6b7280', formatter: (v) => (v == null ? '' : metric.format(v)) };
 
@@ -170,12 +170,19 @@ export default function TeamByMetric({ staffList, monthlyRows, rollingLatest, st
               <tr><td colSpan={4 + months.length} className="px-5 py-6"><div className="h-4 w-full animate-pulse rounded bg-gray-200" /></td></tr>
             ) : rows.map((r) => (
               <tr key={r.staffId} className="text-right">
-                <td className="px-5 py-2.5 font-medium text-gray-900 text-left whitespace-nowrap sticky left-0 bg-white">{r.name}</td>
-                <td className={`px-3 py-2.5 font-semibold tabular-nums bg-emerald-500/5 ${toneFor(r.yearAvg, 'text-gray-900')}`}>{metric.format(r.yearAvg)}</td>
-                <td className={`px-3 py-2.5 font-semibold tabular-nums bg-emerald-500/5 ${toneFor(r.recentAvg, 'text-gray-900')}`}>{metric.format(r.recentAvg)}</td>
-                <td className={`px-3 py-2.5 tabular-nums ${toneFor(r.rolling, 'text-gray-600')}`}>{metric.format(r.rolling)}</td>
+                <td className="px-5 py-2.5 font-medium text-gray-900 text-left whitespace-nowrap sticky left-0 bg-white">
+                  {r.name}
+                  {metricKey === 'ler' && lerTargets[r.staffId] && (
+                    <span className="block text-[10px] font-normal text-gray-400">
+                      green {lerTargets[r.staffId].greenAt}x · orange {lerTargets[r.staffId].orangeAt}x
+                    </span>
+                  )}
+                </td>
+                <td className={`px-3 py-2.5 font-semibold tabular-nums bg-emerald-500/5 ${toneFor(r.yearAvg, 'text-gray-900', r.staffId)}`}>{metric.format(r.yearAvg)}</td>
+                <td className={`px-3 py-2.5 font-semibold tabular-nums bg-emerald-500/5 ${toneFor(r.recentAvg, 'text-gray-900', r.staffId)}`}>{metric.format(r.recentAvg)}</td>
+                <td className={`px-3 py-2.5 tabular-nums ${toneFor(r.rolling, 'text-gray-600', r.staffId)}`}>{metric.format(r.rolling)}</td>
                 {months.map((m) => (
-                  <td key={m.key} className={`px-3 py-2.5 tabular-nums ${toneFor(r.byMonth[m.key], m.inProgress ? 'text-gray-400' : 'text-gray-600')} ${m.inProgress && metricKey === 'ler' ? 'opacity-60' : ''}`}>
+                  <td key={m.key} className={`px-3 py-2.5 tabular-nums ${toneFor(r.byMonth[m.key], m.inProgress ? 'text-gray-400' : 'text-gray-600', r.staffId)} ${m.inProgress && metricKey === 'ler' ? 'opacity-60' : ''}`}>
                     {metric.format(r.byMonth[m.key])}
                   </td>
                 ))}
@@ -198,7 +205,7 @@ export default function TeamByMetric({ staffList, monthlyRows, rollingLatest, st
         </table>
         <p className="px-5 py-2.5 text-[11px] text-gray-400 border-t border-gray-100">
           Averages cover completed months only — the current month is shown but not counted, since it's part-way through and wages
-          are still posting. Months with no data are skipped, not counted as zero.{metricKey === 'ler' && ` ${LER_KEY_TEXT} The Team row is total revenue ÷ total wages for the period (not an average of the coaches' LERs) — its year and last-3-months figures add up those months' totals the same way.`}
+          are still posting. Months with no data are skipped, not counted as zero.{metricKey === 'ler' && ` ${lerKeyText()} Coaches with their own targets have them shown under their name; change them in By Coach. The Team row is total revenue ÷ total wages for the period (not an average of the coaches' LERs) — its year and last-3-months figures add up those months' totals the same way.`}
         </p>
       </div>
     </div>

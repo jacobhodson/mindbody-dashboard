@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabaseClient.js';
 import { useAllStaff } from '../utils/useAllStaff.js';
 import { useCoachMonthlySnapshots } from '../utils/useCoachMonthlySnapshots.js';
 import { useCoachRolling30 } from '../utils/useCoachRolling30.js';
+import { useLerTargets } from '../utils/useLerTargets.js';
 import { useTeamTaskStats } from '../utils/useTeamTaskStats.js';
 import { mondayOf } from '../utils/useOneOnOnes.js';
 import { lerTone } from '../utils/teamMetrics.js';
@@ -38,6 +39,7 @@ export default function TeamTab({ isManager, staff, currentStaffId, ptData, ptLo
   const { rows: monthlyRows, loading: monthlyLoading, reload: reloadMonthly } = useCoachMonthlySnapshots(isManager, year);
   const { latest: rollingLatest, loading: rollingLoading, reload: reloadRolling } = useCoachRolling30(isManager);
   const { statsFor, loading: tasksLoading } = useTeamTaskStats(isManager);
+  const { targets: lerTargets, setTarget, clearTarget } = useLerTargets(isManager);
   const summary = useProfileSummary(isManager, current);
 
   useEffect(() => { window.scrollTo({ top: 0 }); }, [current]);
@@ -46,6 +48,8 @@ export default function TeamTab({ isManager, staff, currentStaffId, ptData, ptLo
 
   const team = {
     staffList, reloadStaff, monthlyRows, reloadMonthly, rollingLatest, reloadRolling, statsFor,
+    lerTargets, onClearLerTarget: clearTarget,
+    onSaveLerTarget: (staffId, greenAt, orangeAt) => setTarget(staffId, greenAt, orangeAt, currentStaffId),
     loading: staffLoading || monthlyLoading || rollingLoading || tasksLoading,
   };
   const pageProps = { isManager, currentStaffId, ptData, ptLoading, ptError, pipelineIds, onViewClient, team };
@@ -89,6 +93,7 @@ export default function TeamTab({ isManager, staff, currentStaffId, ptData, ptLo
               person={s}
               summary={summary.forStaff(s.id)}
               ler={lastMonthLer(monthlyRows, s)}
+              lerTarget={lerTargets[s.id]}
               onOpen={() => setOpen(s.id)}
             />
           ))}
@@ -160,7 +165,7 @@ function TeamTile({ count, onOpen }) {
   );
 }
 
-function PersonTile({ person, summary, ler, onOpen }) {
+function PersonTile({ person, summary, ler, lerTarget, onOpen }) {
   const thisWeek = mondayOf();
   const had = summary.lastWeek;
   return (
@@ -199,7 +204,7 @@ function PersonTile({ person, summary, ler, onOpen }) {
           {ler && (
             <span className="flex items-center gap-1.5">
               <TrendingUp className="h-3.5 w-3.5" />
-              LER {ler.label}: <span className={`font-semibold ${lerTone(ler.value) || 'text-gray-900'}`}>{ler.value.toFixed(2)}x</span>
+              LER {ler.label}: <span className={`font-semibold ${lerTone(ler.value, lerTarget) || 'text-gray-900'}`}>{ler.value.toFixed(2)}x</span>
             </span>
           )}
         </div>

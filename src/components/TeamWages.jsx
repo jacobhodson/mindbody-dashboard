@@ -15,7 +15,7 @@ const saveClass  = 'rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium te
 const clearClass = 'rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50';
 
 // Editor for one coach-month, shown under the grid when a cell is selected.
-function WageEditor({ coach, monthDate, row, monthly, standing, onSave, onClear, onClose }) {
+function WageEditor({ coach, monthDate, row, monthly, standing, lerTarget, onSave, onClear, onClose }) {
   const [wage, setWage]     = useState(monthly?.effectiveWage ?? '');
   const [note, setNote]     = useState(monthly?.note ?? '');
   const [saving, setSaving] = useState(false);
@@ -66,7 +66,7 @@ function WageEditor({ coach, monthDate, row, monthly, standing, onSave, onClear,
       </div>
 
       <p className="text-gray-400">
-        {previewLer != null && <>LER at this wage: <span className={`font-semibold ${lerTone(previewLer)}`}>{fmtLer(previewLer)}</span>. </>}
+        {previewLer != null && <>LER at this wage: <span className={`font-semibold ${lerTone(previewLer, lerTarget)}`}>{fmtLer(previewLer)}</span>. </>}
         Replaces the Xero wage for this month only, and flows into the LER everywhere on this tab.
         {monthly ? ' Clearing it reverts to the standing wage if there is one, otherwise Xero.' : ''}
       </p>
@@ -155,7 +155,7 @@ function CoachSettings({ coach, employees, takenIds, standing, onSaveMapping, on
 // The nightly snapshot is re-run afterwards so the Rolling 30 Days figures
 // pick the change up too (and so a mapping/standing-wage change recomputes
 // every month).
-export default function TeamWages({ staffList, reloadStaff, monthlyRows, reloadMonthly, reloadRolling, year, loading, isManager, currentStaffId }) {
+export default function TeamWages({ staffList, reloadStaff, monthlyRows, reloadMonthly, reloadRolling, year, loading, isManager, currentStaffId, lerTargets }) {
   const [selected, setSelected] = useState(null); // { staffId, monthDate }
   const [settingsFor, setSettingsFor] = useState(null); // staffId
   const [employees, setEmployees]     = useState([]);
@@ -302,6 +302,7 @@ export default function TeamWages({ staffList, reloadStaff, monthlyRows, reloadM
           row={rowFor(selected.staffId, selected.monthDate)}
           monthly={monthlyOverrides[`${selected.staffId}|${selected.monthDate}`]}
           standing={standingOverrides[selected.staffId]}
+          lerTarget={lerTargets[selected.staffId]}
           onSave={save}
           onClear={clear}
           onClose={() => setSelected(null)}

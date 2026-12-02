@@ -3,7 +3,8 @@ import { format } from 'date-fns';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { CheckCircle, XCircle } from 'lucide-react';
 import { monthKeyFor, periodRange, periodLabel } from '../utils/snapshotPeriods.js';
-import { mean, lerTone, hasActivity, LER_KEY_TEXT } from '../utils/teamMetrics.js';
+import { mean, lerTone, hasActivity } from '../utils/teamMetrics.js';
+import LerTargetEditor from './team/LerTargetEditor.jsx';
 
 function fmtAUD(n) { return n == null ? '–' : `$${Math.round(n).toLocaleString('en-AU')}`; }
 function fmtLer(n)  { return n == null ? '–' : `${Number(n).toFixed(2)}x`; }
@@ -23,7 +24,7 @@ const sourceMark = (src) => (src === 'override' ? ' ·override' : src === 'mixed
 //
 // `fixedStaffId` (a person's profile page on the Team tab) pins it to one
 // coach and hides the coach picker.
-export default function TeamByCoach({ staffList, monthlyRows, statsFor, period, year, loading, fixedStaffId }) {
+export default function TeamByCoach({ staffList, monthlyRows, statsFor, period, year, loading, fixedStaffId, lerTargets, onSaveLerTarget, onClearLerTarget }) {
   // is_coach excludes non-revenue-generating staff (e.g. a generic admin
   // login) from the coach picker and everything below it.
   const activeStaff = staffList.filter((s) => s.active !== false && s.is_coach !== false);
@@ -143,13 +144,21 @@ export default function TeamByCoach({ staffList, monthlyRows, statsFor, period, 
                 <td className="px-3 py-2 text-gray-600 tabular-nums whitespace-nowrap">
                   {fmtAUD(r.wages)}<span className="text-[10px] text-amber-600">{sourceMark(r.source)}</span>
                 </td>
-                <td className={`px-3 py-2 font-semibold tabular-nums ${lerTone(r.ler) || 'text-gray-900'}`}>{fmtLer(r.ler)}</td>
+                <td className={`px-3 py-2 font-semibold tabular-nums ${lerTone(r.ler, lerTargets[selected?.id]) || 'text-gray-900'}`}>{fmtLer(r.ler)}</td>
                 <td className="px-3 py-2 text-gray-600 tabular-nums">{r.activeClients != null ? (r.isAvg ? r.activeClients.toFixed(1) : r.activeClients) : '–'}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        <p className="px-5 py-2.5 text-[11px] text-gray-400 border-t border-gray-100">{LER_KEY_TEXT}</p>
+        {selected && (
+          <LerTargetEditor
+            key={selected.id}
+            coach={selected}
+            target={lerTargets[selected.id]}
+            onSave={onSaveLerTarget}
+            onClear={onClearLerTarget}
+          />
+        )}
       </div>
 
       {/* Task completion for whichever period is selected up top */}

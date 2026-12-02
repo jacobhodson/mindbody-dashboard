@@ -76,6 +76,9 @@ export default function StaffPerformance({ person, team, isManager, ptData, ptLo
         year={year}
         loading={team.loading}
         fixedStaffId={person.id}
+        lerTargets={team.lerTargets}
+        onSaveLerTarget={team.onSaveLerTarget}
+        onClearLerTarget={team.onClearLerTarget}
       />
     </div>
   );
