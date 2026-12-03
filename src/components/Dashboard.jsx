@@ -1,6 +1,6 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useRef } from 'react';
 import { format, isToday } from 'date-fns';
-import { RefreshCw, Home as HomeIcon, Activity, DollarSign, Users2, Users, Dumbbell, LogOut, BarChart3, Menu, Contact, Mountain, CalendarCheck, BookOpen, Plane, TrendingUp, Trophy, ClipboardList, Settings as SettingsIcon } from 'lucide-react';
+import { RefreshCw, ArrowLeft, Home as HomeIcon, Activity, DollarSign, Users2, Users, Dumbbell, LogOut, BarChart3, Menu, Contact, Mountain, CalendarCheck, BookOpen, Plane, TrendingUp, Trophy, ClipboardList, Settings as SettingsIcon } from 'lucide-react';
 import Sidebar             from './Sidebar.jsx';
 import Home                from './Home.jsx';
 import AiAssistant         from './AiAssistant.jsx';
@@ -30,6 +30,8 @@ import SettingsTab         from './settings/SettingsTab.jsx';
 import { useTabAccess }    from '../utils/useTabAccess.js';
 import { usePlaybook }     from '../utils/usePlaybook.js';
 import { PlaybookLinkProvider } from '../utils/playbookLink.jsx';
+import { restoreScroll } from '../utils/restoreScroll.js';
+import { MEETING_TYPES } from '../utils/meetingAgendas.js';
 import { useOnboardingRollover } from '../utils/useOnboardingRollover.js';
 
 // Sidebar order. Tabs sharing a `group` sit together under a collapsible
@@ -58,6 +60,12 @@ const TABS = [
   { key: 'settings',          label: 'Settings',          Icon: SettingsIcon,  alwaysVisible: true, pinBottom: true },
 ];
 
+// Which meeting / which Team page view a fresh visit lands on.
+const DEFAULT_MEETING_VIEW = { type: 'team', offset: 0 };
+const DEFAULT_TEAM_MODE = 'coach';
+// The same wording and check as the Playbook's own unsaved-edit guard.
+const UNSAVED_MSG = 'You have unsaved changes on this page. Leave without saving?';
+
 // Short-program products: removed from pipeline on no-rollover
 const SHORT_PRODUCTS = new Set(['3-Session', '14-Day']);
 
@@ -74,24 +82,79 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
   const [selectedClientMindbodyId, setSelectedClientMindbodyId] = useState(null);
   const anyLoading    = Object.values(loading).some(Boolean);
 
+  // Cross-page links — see "Back to where you were" below.
+  const [trail, setTrail] = useState([]);
+  const hereRef = useRef(null);
+  const applyRef = useRef(null);
+  const cancelScrollRef = useRef(null);
+  const goTo = useCallback((patch) => {
+    const from = hereRef.current;
+    const to = { ...from, ...patch };
+    if (JSON.stringify(from) === JSON.stringify(to)) return;
+    const scrollY = window.scrollY;
+    cancelScrollRef.current?.();
+    setTrail((t) => [...t, { ...from, scrollY }]);
+    applyRef.current(to);
+    window.scrollTo({ top: 0 });
+  }, []);
+
   // Deep-link into a client's profile from anywhere in the app (Red's List,
   // Fringe Clients, PT Red's List) — the app has no router, so this is just
   // lifted tab-state, same pattern as every other tab switch here.
-  const onViewClient = (mindbodyId) => { setSelectedClientMindbodyId(mindbodyId); setTab('clients'); };
+  const onViewClient = (mindbodyId) => goTo({ tab: 'clients', clientId: mindbodyId });
 
   const { decisions, getDecision, setDecision } = useOnboardingRollover();
 
   // Playbook: owned here so any task's "How to" link can open a page.
   const playbook = usePlaybook();
   const [playbookPageId, setPlaybookPageId] = useState(null);
-  const openPlaybookPage = useCallback((id) => { setPlaybookPageId(id); setTab('playbook'); }, []);
+  const openPlaybookPage = useCallback((id) => goTo({ tab: 'playbook', pageId: id }), [goTo]);
+  const playbookDirtyRef = useRef(false);
 
   // Which rock's full page is open (lifted so Meetings' Rock Review can link to one).
   const [openRockId, setOpenRockId] = useState(null);
-  const openRock = useCallback((id) => { setOpenRockId(id || null); setTab('rocks'); }, []);
+  const openRock = useCallback((id) => goTo({ tab: 'rocks', rockId: id || null }), [goTo]);
 
   // Team tab: null = gallery, 'team' = whole-team page, or a staff id (their profile).
   const [openTeamId, setOpenTeamId] = useState(null);
+  const [teamMode, setTeamMode] = useState(DEFAULT_TEAM_MODE);
+
+  // Meetings: which meeting and week/month is showing.
+  const [meetingView, setMeetingView] = useState(DEFAULT_MEETING_VIEW);
+
+  // ── Back to where you were ──
+  // Following a link to another page (a rock from a meeting, a client from a
+  // list, a "How to" guide…) goes through goTo(), which remembers where you
+  // were; the header's Back button returns there. Picking something from the
+  // sidebar is a fresh start and clears it.
+  const here = { tab, clientId: selectedClientMindbodyId, pageId: playbookPageId, rockId: openRockId, teamId: openTeamId, teamMode, meetingView };
+  hereRef.current = here;
+  applyRef.current = (loc) => {
+    setSelectedClientMindbodyId(loc.clientId);
+    setPlaybookPageId(loc.pageId);
+    setOpenRockId(loc.rockId);
+    setOpenTeamId(loc.teamId);
+    setTeamMode(loc.teamMode);
+    setMeetingView(loc.meetingView);
+    setTab(loc.tab);
+  };
+
+  const backLabel = (loc) => {
+    if (loc.tab === 'meetings') return MEETING_TYPES[loc.meetingView.type]?.label || 'Meetings';
+    if (loc.tab === 'clients' && loc.clientId) return 'client profile';
+    if (loc.tab === 'rocks' && loc.rockId) return 'rock';
+    if (loc.tab === 'team' && loc.teamId) return loc.teamId === 'team' ? 'Whole team' : 'team profile';
+    if (loc.tab === 'playbook' && loc.pageId) return playbook.pages.find((p) => p.id === loc.pageId)?.title || 'Playbook';
+    return TABS.find((t) => t.key === loc.tab)?.label || 'previous page';
+  };
+  const backTo = trail[trail.length - 1] || null;
+  const goBack = () => {
+    if (tab === 'playbook' && playbookDirtyRef.current && !window.confirm(UNSAVED_MSG)) return;
+    setTrail((t) => t.slice(0, -1));
+    applyRef.current(backTo);
+    cancelScrollRef.current?.();
+    cancelScrollRef.current = restoreScroll(backTo.scrollY);
+  };
 
   // All onboarding clients (from each week column)
   const allOnboardingClients = useMemo(() => [
@@ -157,6 +220,17 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
             </div>
           </div>
           <div className="flex items-center gap-2 sm:gap-4">
+            {backTo && (
+              <button
+                onClick={goBack}
+                title={`Back to ${backLabel(backTo)}`}
+                className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500 transition-colors"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+                <span className="sm:hidden">Back</span>
+                <span className="hidden sm:inline max-w-[14rem] truncate">Back to {backLabel(backTo)}</span>
+              </button>
+            )}
             {lastRefresh && (
               <span className="hidden sm:block text-xs text-gray-500">
                 Data from {isToday(lastRefresh) ? format(lastRefresh, 'h:mm a') : format(lastRefresh, 'EEE d MMM, h:mm a')}
@@ -165,7 +239,7 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
             {user && (
               <NotificationBell
                 staff={staff} isManager={isManager}
-                onNavigate={(key, linkId) => { if (key === 'rocks' && linkId) openRock(linkId); else setTab(key); }}
+                onNavigate={(key, linkId) => { if (key === 'rocks' && linkId) openRock(linkId); else goTo({ tab: key }); }}
               />
             )}
             <button
@@ -194,7 +268,14 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
         <Sidebar
           tabs={visibleTabs}
           activeTab={tab}
-          onSelect={(key) => { if (key === 'rocks') setOpenRockId(null); if (key === 'team') setOpenTeamId(null); setTab(key); }}
+          onSelect={(key) => {
+            if (key === 'rocks') setOpenRockId(null);
+            if (key === 'team') { setOpenTeamId(null); setTeamMode(DEFAULT_TEAM_MODE); }
+            if (key === 'meetings') setMeetingView(DEFAULT_MEETING_VIEW);
+            setTrail([]);
+            cancelScrollRef.current?.();
+            setTab(key);
+          }}
           atRiskCount={atRiskCount}
           mobileOpen={mobileNavOpen}
           onCloseMobile={() => setMobileNavOpen(false)}
@@ -211,8 +292,8 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
             user={user} staff={staff} isManager={isManager} onViewClient={onViewClient}
             onboardingData={data.onboarding} pipelineIds={tradeOnboardingIds}
             week4Clients={data.onboarding?.week4} decisions={decisions} setDecision={setDecision}
-            onOpenHR={() => setTab('hr')}
-            onOpenAdmin={() => setTab('admin')}
+            onOpenHR={() => goTo({ tab: 'hr' })}
+            onOpenAdmin={() => goTo({ tab: 'admin' })}
           />
         )}
 
@@ -329,6 +410,9 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
             currentStaffId={staff?.id}
             openId={openTeamId}
             onOpenChange={setOpenTeamId}
+            mode={teamMode}
+            onModeChange={setTeamMode}
+            onOpenWages={() => goTo({ tab: 'team', teamId: 'team', teamMode: 'wages' })}
             ptData={data.pt}
             ptLoading={loading.pt}
             ptError={errors.pt}
@@ -348,6 +432,8 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
           <MeetingsTab
             staff={staff}
             isManager={isManager}
+            view={meetingView}
+            onViewChange={setMeetingView}
             onOpenRocks={openRock}
             reds={{
               data: data.clientAnalytics,
@@ -376,7 +462,7 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
 
         {/* ─ Playbook ─ */}
         {tab === 'playbook' && (
-          <PlaybookTab playbook={playbook} isManager={isManager} pageId={playbookPageId} onSelectPage={setPlaybookPageId} />
+          <PlaybookTab playbook={playbook} isManager={isManager} pageId={playbookPageId} onSelectPage={setPlaybookPageId} dirtyRef={playbookDirtyRef} />
         )}
         </main>
         </PlaybookLinkProvider>

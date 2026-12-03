@@ -38,9 +38,9 @@ import ClientCaseload from '../ClientCaseload.jsx';
  * comes from task_completions directly (useTeamTaskStats.js) for the same
  * date range — it's already historical on its own, no snapshot needed.
  */
-export default function TeamWholePage({ isManager, currentStaffId, ptData, ptLoading, ptError, pipelineIds, onViewClient, team, onBack, initialMode = 'coach' }) {
+export default function TeamWholePage({ isManager, currentStaffId, ptData, ptLoading, ptError, pipelineIds, onViewClient, team, onBack, mode, onModeChange: setMode }) {
   const year = new Date().getFullYear();
-  const [mode, setMode]     = useState(initialMode); // 'coach' | 'metric' | 'group' | 'pt' | 'caseload' | 'wages'
+  // mode: 'coach' | 'metric' | 'group' | 'pt' | 'caseload' | 'wages'
   const [period, setPeriod] = useState(monthKeyFor(new Date())); // 'm:yyyy-MM' (By Coach's month)
 
   const { staffList, reloadStaff, monthlyRows, reloadMonthly, rollingLatest, reloadRolling, statsFor, loading, lerTargets, onSaveLerTarget, onClearLerTarget } = team;

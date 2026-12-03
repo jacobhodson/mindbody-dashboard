@@ -31,9 +31,10 @@ import PlanningBlock from './PlanningBlock.jsx';
  * week to week until solved; to-dos are regular tasks (they land in the
  * assignee's Home checklist) and roll into next week's "Last week's to-dos".
  */
-export default function MeetingsTab({ staff, isManager, onOpenRocks, reds }) {
-  const [type, setType]     = useState('team');
-  const [offset, setOffset] = useState(0);
+export default function MeetingsTab({ staff, isManager, view, onViewChange, onOpenRocks, reds }) {
+  // Which meeting is showing lives in Dashboard, so Back can return to it.
+  const { type, offset } = view;
+  const setOffset = (next) => onViewChange((v) => ({ ...v, offset: typeof next === 'function' ? next(v.offset) : next }));
   const [building, setBuilding] = useState(false);
   const cadence = meetingCadence(type);
   const monthly = cadence === 'monthly';
@@ -94,7 +95,7 @@ export default function MeetingsTab({ staff, isManager, onOpenRocks, reds }) {
             .map(([key, c]) => (
               <button
                 key={key}
-                onClick={() => { setType(key); setOffset(0); }}
+                onClick={() => onViewChange({ type: key, offset: 0 })}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   type === key ? 'bg-emerald-600 text-white' : 'text-gray-600 hover:bg-gray-100'
                 }`}

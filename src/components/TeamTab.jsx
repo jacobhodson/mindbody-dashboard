@@ -22,18 +22,17 @@ import { PersonAvatar, roleLabel } from './team/people.jsx';
  * (team/StaffProfilePage.jsx): weekly 1-1s with to-dos, documents (first aid
  * etc., private bucket), and their slice of the performance data.
  *
- * `openId` (null = gallery, 'team', or a staff id) is lifted to Dashboard so
- * clicking "Team" in the sidebar always lands back on the gallery.
+ * `openId` (null = gallery, 'team', or a staff id) and the Team page's `mode`
+ * are lifted to Dashboard so clicking "Team" in the sidebar always lands back
+ * on the gallery and the header's Back button can return to the same view.
  *
  * The snapshot/task-stat hooks are loaded once here and shared by the Team
  * page, every profile page and the tile LER figures.
  */
-export default function TeamTab({ isManager, staff, currentStaffId, ptData, ptLoading, ptError, pipelineIds, onViewClient, openId, onOpenChange }) {
+export default function TeamTab({ isManager, staff, currentStaffId, ptData, ptLoading, ptError, pipelineIds, onViewClient, openId, onOpenChange, mode, onModeChange, onOpenWages }) {
   const year = new Date().getFullYear();
-  const [localOpenId, setLocalOpenId] = useState(null);
-  const current = onOpenChange ? openId : localOpenId;
-  const setOpen = onOpenChange || setLocalOpenId;
-  const [wholeMode, setWholeMode] = useState('coach');
+  const current = openId;
+  const setOpen = onOpenChange;
 
   const { staffList, loading: staffLoading, reload: reloadStaff } = useAllStaff();
   const { rows: monthlyRows, loading: monthlyLoading, reload: reloadMonthly } = useCoachMonthlySnapshots(isManager, year);
@@ -55,7 +54,7 @@ export default function TeamTab({ isManager, staff, currentStaffId, ptData, ptLo
   const pageProps = { isManager, currentStaffId, ptData, ptLoading, ptError, pipelineIds, onViewClient, team };
 
   if (current === 'team') {
-    return <TeamWholePage key={wholeMode} {...pageProps} initialMode={wholeMode} onBack={() => { setWholeMode('coach'); setOpen(null); }} />;
+    return <TeamWholePage {...pageProps} mode={mode} onModeChange={onModeChange} onBack={() => { onModeChange('coach'); setOpen(null); }} />;
   }
 
   const person = current ? staffList.find((s) => s.id === current) : null;
@@ -66,7 +65,7 @@ export default function TeamTab({ isManager, staff, currentStaffId, ptData, ptLo
         staff={staff}
         {...pageProps}
         onBack={() => setOpen(null)}
-        onOpenWages={() => { setWholeMode('wages'); setOpen('team'); }}
+        onOpenWages={onOpenWages}
       />
     );
   }

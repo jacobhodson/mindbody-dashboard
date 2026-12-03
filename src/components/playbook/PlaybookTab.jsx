@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   BookOpen, ChevronRight, ChevronDown, Plus, Search, Pencil, Trash2, ArrowUp, ArrowDown,
   Lock, Globe, FileText, Menu, X,
@@ -17,7 +17,7 @@ import BuildModeToggle from '../BuildModeToggle.jsx';
  * locked, so managers read it the way everyone else does). `playbook` is the usePlaybook() result, owned by Dashboard so task
  * "How to" links can share it.
  */
-export default function PlaybookTab({ playbook, isManager, pageId, onSelectPage }) {
+export default function PlaybookTab({ playbook, isManager, pageId, onSelectPage, dirtyRef }) {
   const { pages, loading, error } = playbook;
   const { staffList } = useAllStaff();
   const nameById = useMemo(() => Object.fromEntries(staffList.map((s) => [s.id, s.full_name])), [staffList]);
@@ -26,7 +26,6 @@ export default function PlaybookTab({ playbook, isManager, pageId, onSelectPage 
   const [building, setBuilding]   = useState(false);   // managers' build mode (unlocked)
   const [pageEditing, setPageEditing] = useState(false);
   const canBuild = isManager && building;
-  const dirtyRef = useRef(false);
 
   // Unsaved-edit guard for moving around inside the hub (and leaving the site).
   const select = useCallback((id) => {
@@ -34,12 +33,12 @@ export default function PlaybookTab({ playbook, isManager, pageId, onSelectPage 
     dirtyRef.current = false;
     setMenuOpen(false);
     onSelectPage(id);
-  }, [onSelectPage]);
+  }, [onSelectPage, dirtyRef]);
   useEffect(() => {
     const warn = (e) => { if (dirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, []);
+  }, [dirtyRef]);
 
   // A link to a page that's since been deleted/hidden falls back to the hub home.
   const page = pageId ? pages.find((p) => p.id === pageId) : null;
