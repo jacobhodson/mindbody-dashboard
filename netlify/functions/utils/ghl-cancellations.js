@@ -42,11 +42,14 @@ async function submissionsOf(formId, startAt) {
   return all;
 }
 
-// Form answers arrive keyed by field key or question label.
+// Form answers arrive keyed by field key, question label, or (custom
+// fields) a bare 20-character GHL field id — the Newstrength form's free-text
+// "why are you cancelling" answer is one of those.
+const GHL_FIELD_ID = /^[A-Za-z0-9]{20}$/;
 function reasonOf(others) {
-  for (const [k, v] of Object.entries(others || {})) {
-    if (/reason|why/i.test(k) && str(v)) return str(v);
-  }
+  const entries = Object.entries(others || {});
+  for (const [k, v] of entries) if (/reason|why/i.test(k) && str(v)) return str(v);
+  for (const [k, v] of entries) if (GHL_FIELD_ID.test(k) && str(v)) return str(v);
   return null;
 }
 
