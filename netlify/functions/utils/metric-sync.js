@@ -155,13 +155,18 @@ export async function refreshChurnReview(supabase) {
 // stored as a duplicate and not counted.
 const REPEAT_DAYS = 60;
 
-export async function recordNotice(supabase, { noticeDate, source, ghlContactId, mbClientId, name, email, phone, reason, payload, terminationId, createdBy }) {
-  const since = new Date(new Date(`${noticeDate}T00:00:00Z`).getTime() - REPEAT_DAYS * 86400_000).toISOString().slice(0, 10);
+// A repeat is any counted notice for the same person within REPEAT_DAYS either
+// side — later ones too, since form submissions can be backfilled after a
+// manager already confirmed the same person's termination as churn.
+export async function recordNotice(supabase, { noticeDate, source, ghlContactId, mbClientId, name, email, phone, reason, payload, terminationId, createdBy, ghlSubmissionId }) {
+  const day = new Date(`${noticeDate}T00:00:00Z`).getTime();
+  const since = new Date(day - REPEAT_DAYS * 86400_000).toISOString().slice(0, 10);
+  const until = new Date(day + REPEAT_DAYS * 86400_000).toISOString().slice(0, 10);
   let prior = null;
   for (const [col, val] of [['ghl_contact_id', ghlContactId], ['mb_client_id', mbClientId], ['email', email]]) {
     if (!val || prior) continue;
     const { data } = await supabase.from('cancellations').select('id')
-      .eq(col, val).is('duplicate_of', null).gte('notice_date', since).order('notice_date').limit(1);
+      .eq(col, val).is('duplicate_of', null).gte('notice_date', since).lte('notice_date', until).order('notice_date').limit(1);
     prior = data?.[0] || null;
   }
   const { data, error } = await supabase.from('cancellations').insert({
@@ -170,6 +175,7 @@ export async function recordNotice(supabase, { noticeDate, source, ghlContactId,
     name: name || null, email: email ? email.toLowerCase() : null, phone: phone || null,
     reason: reason || null, payload: payload || null,
     termination_id: terminationId || null, duplicate_of: prior?.id || null, created_by: createdBy || null,
+    ghl_submission_id: ghlSubmissionId || null,
   }).select('id, duplicate_of').single();
   if (error) throw new Error(`cancellations insert: ${error.message}`);
   return data;

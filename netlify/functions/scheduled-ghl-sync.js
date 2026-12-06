@@ -17,7 +17,9 @@
  *   + Scoreboard metrics   – Sales (won) and Leads (created) per day, from
  *                            the mirror, and Churn from cancellation notices,
  *                            written to metric_actuals; new Mindbody contract
- *                            terminations queued for manager review
+ *                            terminations queued for manager review;
+ *                            cancellation form submissions → notices
+ *                            (utils/ghl-cancellations.js)
  *
  * Driven by pg_cron every 15 min (20261023000000_ghl_acquisition.sql) with
  * `x-sync-secret: $MB_SYNC_SECRET`, or by a signed-in staff member's
@@ -29,6 +31,7 @@ import {
   isLeadsPipeline, stagesOf, MB_LOOKBACK_DAYS, opportunityRow, contactRow, findContact, serviceClient, requireStaff,
 } from './utils/ghl.js';
 import { selectAll, sydneyDate, writeDailyMetric, syncSales, syncChurn, refreshChurnReview } from './utils/metric-sync.js';
+import { syncCancellationForms } from './utils/ghl-cancellations.js';
 
 const supabase = serviceClient();
 
@@ -159,11 +162,16 @@ export async function runGhlSync() {
   const opportunities = await syncOpportunities(leads.id, deadline);
   const sales = await syncSales(supabase);
   const newLeads = await syncNewLeads(leads.id);
+  // Before the review refresh, so a new form submission explains its
+  // Mindbody termination in the same run. Isolated: a missing forms scope
+  // shouldn't stop the rest of the sync.
+  let forms;
+  try { forms = await syncCancellationForms(supabase); } catch (e) { forms = { error: e.message }; console.warn('[scheduled-ghl-sync] cancellation forms:', e.message); }
   const churnReview = await refreshChurnReview(supabase);
   const churn = await syncChurn(supabase);
   const contacts = await syncContacts(leads.id, deadline);
   const mindbody = await syncMindbodyMatches(deadline);
-  return { pipeline: leads.name, opportunities, sales, leads: newLeads, churn: { ...churn, review: churnReview }, contacts, mindbody };
+  return { pipeline: leads.name, opportunities, sales, leads: newLeads, churn: { ...churn, review: churnReview, forms }, contacts, mindbody };
 }
 
 export const handler = async (event) => {
