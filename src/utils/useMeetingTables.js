@@ -3,8 +3,8 @@ import { supabase } from '../lib/supabaseClient.js';
 
 /**
  * The editable grids of a meeting (meeting_table_rows, from
- * 20261127000000_annual_planning.sql) — used by the planning day's tables.
- * A row is keyed by (section, row_key): 'r<index>' for a table's fixed rows
+ * 20261127000000_annual_planning.sql) — used by the tables in planning blocks.
+ * A row is keyed by (section, row_key): 'r<index>' (or the row's own key) for a table's fixed rows
  * (created on first edit), a uuid for rows people add. Cells are saved one at
  * a time through set_meeting_table_cell(), which merges the cell into the
  * row server-side, so two people editing different cells don't clash.
@@ -59,5 +59,20 @@ export function useMeetingTables(meetingId) {
     setRows((prev) => prev.filter((r) => r.id !== id));
   }, []);
 
-  return { rows, error, saveCell, addRow, deleteRow };
+  /** Copy one table's rows from an earlier meeting. Returns how many. */
+  const copyRows = useCallback(async (fromMeetingId, section) => {
+    const { data: source, error: readErr } = await supabase.from('meeting_table_rows')
+      .select('section, row_key, sort_order, cells').eq('meeting_id', fromMeetingId).eq('section', section)
+      .order('sort_order').order('created_at');
+    if (readErr) { setError(readErr.message); return null; }
+    if (!source.length) return 0;
+    const { data, error: err } = await supabase.from('meeting_table_rows')
+      .insert(source.map((r) => ({ ...r, meeting_id: meetingId }))).select();
+    if (err) { setError(err.message); return null; }
+    setRows((prev) => [...prev, ...data]);
+    setError(null);
+    return data.length;
+  }, [meetingId]);
+
+  return { rows, error, saveCell, addRow, deleteRow, copyRows };
 }

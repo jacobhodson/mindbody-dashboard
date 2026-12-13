@@ -466,6 +466,9 @@ function Properties({ rock, staffList, isManager, canEdit, progress, onUpdate })
       </div>
     )],
   ];
+  // Set in a quarterly meeting's rocks block, so only rocks from there have them.
+  if (rock.linked_priority) rows.push(['Linked to', <span className="px-1.5 py-1 text-sm text-gray-900">{rock.linked_priority}</span>]);
+  if (rock.measure_of_done) rows.push(['Done when', <span className="px-1.5 py-1 text-sm text-gray-900">{rock.measure_of_done}</span>]);
   if (rock.status === 'done' && rock.completed_on) {
     rows.push(['Completed', <span className="px-1.5 py-1 text-sm text-gray-900">{format(parseISO(rock.completed_on), 'd MMM yyyy')}</span>]);
   }

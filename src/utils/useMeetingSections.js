@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../lib/supabaseClient.js';
-import { periodStartFor } from './periods.js';
-import { MEETING_TYPES, meetingCadence } from './meetingAgendas.js';
+import { MEETING_TYPES, editPeriodStart } from './meetingAgendas.js';
 
 /**
  * A meeting type's agenda from `meeting_sections`
@@ -11,7 +10,9 @@ import { MEETING_TYPES, meetingCadence } from './meetingAgendas.js';
  *
  * Changes take effect from the current period: adding stamps active_from with
  * this week's Monday (or the 1st, for a monthly meeting), removing stamps
- * active_until — so earlier meetings keep their sections and entries. If the table can't be read (e.g. the migration
+ * active_until — so earlier meetings keep their sections and entries. Edits go
+ * through edit_meeting_section(), which keeps the old wording as its own row
+ * for the meetings that used it. If the table can't be read (e.g. the migration
  * isn't applied yet) it falls back to the seed agenda in meetingAgendas.js.
  */
 export function useMeetingSections(type) {
@@ -36,7 +37,7 @@ export function useMeetingSections(type) {
 
   useEffect(() => { setLoading(true); load(); }, [load]);
 
-  const thisPeriod = periodStartFor(meetingCadence(type));
+  const thisPeriod = editPeriodStart(type);
 
   /** The agenda for a given meeting date (yyyy-MM-dd). */
   const sectionsFor = useCallback((date) => rows.filter((s) =>
@@ -67,7 +68,7 @@ export function useMeetingSections(type) {
     }));
   };
 
-  const updateSection = (id, patch) => run(supabase.from('meeting_sections').update(patch).eq('id', id));
+  const updateSection = (id, patch) => run(supabase.rpc('edit_meeting_section', { p_id: id, p_from: thisPeriod, p_patch: patch }));
 
   // A section added this period has no history yet, so it's simply deleted;
   // anything older is retired from this period on.

@@ -1,9 +1,10 @@
 import { useState, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Trash2, Plus, ArrowRightLeft, ListPlus, Star, ExternalLink } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Trash2, Plus, ArrowRightLeft, ListPlus, Star, ExternalLink, EyeOff, Eye } from 'lucide-react';
 import { format, parseISO, addDays, subDays } from 'date-fns';
 import { periodStartForOffset } from '../utils/periods.js';
-import { MEETING_TYPES, CASCADE_SECTIONS, MEETING_STATUSES, meetingCadence, planYear } from '../utils/meetingAgendas.js';
+import { MEETING_TYPES, CASCADE_SECTIONS, MEETING_STATUSES, meetingCadence, planYear, quarterTokens, fillTokens } from '../utils/meetingAgendas.js';
 import { useMeetingTables } from '../utils/useMeetingTables.js';
+import { useMeetingAccess } from '../utils/useMeetingAccess.js';
 import { useMeetingSections } from '../utils/useMeetingSections.js';
 import { useMeeting, useLeadershipCascade, useCarriedItems } from '../utils/useMeeting.js';
 import { useIssues } from '../utils/useIssues.js';
@@ -25,27 +26,42 @@ import PlanningBlock from './PlanningBlock.jsx';
 
 /**
  * Meetings — the Monday Team Meeting (everyone), the Leadership Huddle, the
- * Monthly Same-Page and the annual Planning day (managers only), replacing the Notion databases that spun
- * up a new page each week. Pick a date; that meeting is created on first open.
+ * Monthly Same-Page, the Quarterly and the annual Planning day,
+ * replacing the Notion databases that spun up a new page each week. Pick a date; that meeting is created on first open.
  * People add their own entries to each agenda section; IDS issues carry over
  * week to week until solved; to-dos are regular tasks (they land in the
  * assignee's Home checklist) and roll into next week's "Last week's to-dos".
  */
 export default function MeetingsTab({ staff, isManager, view, onViewChange, onOpenRocks, reds }) {
   // Which meeting is showing lives in Dashboard, so Back can return to it.
-  const { type, offset } = view;
-  const setOffset = (next) => onViewChange((v) => ({ ...v, offset: typeof next === 'function' ? next(v.offset) : next }));
+  const access = useMeetingAccess(isManager);
+  // A coach can still be pointed at a meeting that has since been closed.
+  const allowed = access.visible.includes(view.type);
+  const type = allowed ? view.type : 'team';
+  const offset = allowed ? view.offset : 0;
+  const [showClosed, setShowClosed] = useState(false);
+  const closed = access.visible.filter((t) => !access.isOpen(t));
+  const setOffset = (next) => onViewChange({ type, offset: typeof next === 'function' ? next(offset) : next });
   const [building, setBuilding] = useState(false);
   const cadence = meetingCadence(type);
   const monthly = cadence === 'monthly';
+  const quarterly = cadence === 'quarterly';
   const yearly = cadence === 'yearly';
   // A planning meeting is keyed by 1 Jan of the year being planned.
   const meetingDate = yearly ? `${planYear(offset)}-01-01` : periodStartForOffset(cadence, offset);
   const typeLabel = (key, c) => (c.cadence === 'yearly' ? `${planYear()} ${c.label}` : c.label);
-  const periodWord = yearly ? 'year' : monthly ? 'month' : 'week';
+  const periodWord = yearly ? 'year' : quarterly ? 'quarter' : monthly ? 'month' : 'week';
   const config = MEETING_TYPES[type];
   const agenda = useMeetingSections(type);
-  const sections = useMemo(() => agenda.sectionsFor(meetingDate), [agenda, meetingDate]);
+  // A quarterly agenda can say {next quarter} etc.; fill those in for the
+  // meeting on screen. Section keys never contain braces, so they're safe.
+  const tokens = useMemo(() => (quarterly ? quarterTokens(meetingDate) : null), [quarterly, meetingDate]);
+  const sections = useMemo(() => fillTokens(agenda.sectionsFor(meetingDate), tokens), [agenda, meetingDate, tokens]);
+  // Intro sections (config.unnumbered) don't count towards the numbering.
+  const numberByKey = useMemo(() => {
+    let n = 0;
+    return Object.fromEntries(sections.map((s) => [s.key, s.config?.unnumbered ? null : (n += 1)]));
+  }, [sections]);
 
   const { staffList } = useAllStaff();
   const nameById = useMemo(() => Object.fromEntries(staffList.map((s) => [s.id, s.full_name])), [staffList]);
@@ -61,13 +77,13 @@ export default function MeetingsTab({ staff, isManager, view, onViewChange, onOp
   // Meeting to-dos (incl. IDS ones) can be linked to a rock as well.
   const rocksApi = useRocks();
   const { rocks } = rocksApi;
-  const tables = useMeetingTables(yearly ? meeting?.id : null);
+  const tables = useMeetingTables(yearly || quarterly ? meeting?.id : null);
   const defaultDue = monthly
     ? format(addDays(new Date(), 30), 'yyyy-MM-dd')
-    : yearly
+    : yearly || quarterly
       ? format(addDays(new Date(), 7), 'yyyy-MM-dd')
       : format(addDays(parseISO(meetingDate), 7), 'yyyy-MM-dd');
-  const ctx = { staff, isManager, staffList, nameById, meeting, meetingDate, mtg, todos, type, reds, rocks, rocksApi, tables, monthly, defaultDue };
+  const ctx = { staff, isManager, staffList, nameById, meeting, meetingDate, mtg, todos, type, reds, rocks, rocksApi, tables, monthly, defaultDue, nextPeriodEnd: quarterly ? format(subDays(parseISO(periodStartForOffset('quarterly', 2, parseISO(meetingDate))), 1), 'yyyy-MM-dd') : null };
 
   return (
     <div className="space-y-6">
@@ -79,19 +95,30 @@ export default function MeetingsTab({ staff, isManager, view, onViewChange, onOp
           </p>
         </div>
         {isManager && (
-          <BuildModeToggle
-            on={building}
-            onChange={setBuilding}
-            disabled={agenda.fallback}
-            disabledReason="The editable agenda isn't set up in the database yet."
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            {config.closable && !access.loading && access.isOpen(type) && (
+              <button
+                onClick={() => access.setOpen(type, false)}
+                title={access.forTeam(type) ? 'Hide this meeting from coaches until you open it again' : 'Put this meeting away until you open it again'}
+                className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
+              >
+                <EyeOff className="h-3.5 w-3.5" /> Close this meeting
+              </button>
+            )}
+            <BuildModeToggle
+              on={building}
+              onChange={setBuilding}
+              disabled={agenda.fallback}
+              disabledReason="The editable agenda isn't set up in the database yet."
+            />
+          </div>
         )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1 rounded-lg border border-gray-200 bg-white p-1">
+        <div className="flex flex-wrap gap-1 rounded-lg border border-gray-200 bg-white p-1">
           {Object.entries(MEETING_TYPES)
-            .filter(([, c]) => !c.managerOnly || isManager)
+            .filter(([key]) => access.visible.includes(key) && (access.isOpen(key) || showClosed || key === type))
             .map(([key, c]) => (
               <button
                 key={key}
@@ -100,9 +127,14 @@ export default function MeetingsTab({ staff, isManager, view, onViewChange, onOp
                   type === key ? 'bg-emerald-600 text-white' : 'text-gray-600 hover:bg-gray-100'
                 }`}
               >
-                {typeLabel(key, c)}
+                {typeLabel(key, c)}{!access.isOpen(key) && ' (closed)'}
               </button>
             ))}
+          {closed.length > 0 && (
+            <button onClick={() => setShowClosed((s) => !s)} aria-expanded={showClosed} className="rounded-md px-3 py-1.5 text-xs font-medium text-gray-500 hover:bg-gray-100">
+              {showClosed ? 'Hide closed' : `Closed (${closed.length})`}
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -110,7 +142,7 @@ export default function MeetingsTab({ staff, isManager, view, onViewChange, onOp
             <ChevronLeft className="h-4 w-4" />
           </button>
           <span className="min-w-[9rem] text-center text-sm font-medium text-gray-900">
-            {yearly ? `${meetingDate.slice(0, 4)} plan` : monthly ? format(parseISO(meetingDate), 'MMMM yyyy') : `Mon ${format(parseISO(meetingDate), 'd MMM yyyy')}`}
+            {yearly ? `${meetingDate.slice(0, 4)} plan` : quarterly ? tokens['this quarter'] : monthly ? format(parseISO(meetingDate), 'MMMM yyyy') : `Mon ${format(parseISO(meetingDate), 'd MMM yyyy')}`}
           </span>
           <button
             onClick={() => setOffset((o) => o + 1)}
@@ -121,12 +153,23 @@ export default function MeetingsTab({ staff, isManager, view, onViewChange, onOp
             <ChevronRight className="h-4 w-4" />
           </button>
           {offset !== 0 && (
-            <button onClick={() => setOffset(0)} className="text-xs text-emerald-700 hover:underline">{yearly ? 'Current plan' : monthly ? 'This month' : 'This week'}</button>
+            <button onClick={() => setOffset(0)} className="text-xs text-emerald-700 hover:underline">{yearly ? 'Current plan' : quarterly ? 'This quarter' : monthly ? 'This month' : 'This week'}</button>
           )}
         </div>
       </div>
 
-      {(mtg.error || todos.error || tables.error) && <p className="text-xs text-red-600">{mtg.error || todos.error || tables.error}</p>}
+      {(mtg.error || todos.error || tables.error || access.error) && <p className="text-xs text-red-600">{mtg.error || todos.error || tables.error || access.error}</p>}
+
+      {isManager && !access.isOpen(type) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <p>
+            This meeting is closed. {access.forTeam(type) ? 'Coaches can’t see it, but you can still get it ready.' : 'It’s tucked away under Closed until you open it.'} Nothing in it has been deleted.
+          </p>
+          <button onClick={() => access.setOpen(type, true)} className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-500">
+            <Eye className="h-3.5 w-3.5" /> Open this meeting
+          </button>
+        </div>
+      )}
 
       {building ? (
         <AgendaBuilder key={type} label={config.label} type={type} agenda={agenda} staff={staff} />
@@ -142,6 +185,8 @@ export default function MeetingsTab({ staff, isManager, view, onViewChange, onOp
             <h2 className="flex-1 text-sm font-semibold text-gray-900">
               {yearly
                 ? `${meetingDate.slice(0, 4)} Planning Day`
+                : quarterly
+                ? `Quarterly Team Meeting — ${tokens['this quarter']} Review & ${tokens['next quarter']} Plan`
                 : `${config.label} · ${format(parseISO(meetingDate), monthly ? 'MMMM yyyy' : 'EEEE d MMMM')}`}
             </h2>
             <AverageRating ratings={mtg.ratings} />
@@ -155,13 +200,15 @@ export default function MeetingsTab({ staff, isManager, view, onViewChange, onOp
             </select>
           </div>
 
-          {sections.map((section, i) => (
+          {quarterly && <RunSheet sections={sections} numberByKey={numberByKey} />}
+
+          {sections.map((section) => (
             // Keyed by meeting too, so per-section state (drafts, your rating)
             // resets when you switch week or meeting type.
-            <section key={`${meeting.id}-${section.key}`} className="rounded-xl border border-gray-200 bg-white p-4">
+            <section key={`${meeting.id}-${section.key}`} id={`agenda-${section.key}`} className="scroll-mt-4 rounded-xl border border-gray-200 bg-white p-4">
               <div className="mb-3">
                 <h3 className="text-sm font-semibold text-gray-900">
-                  {i + 1}. {section.title}
+                  {numberByKey[section.key] != null && `${numberByKey[section.key]}. `}{section.title}
                   {section.minutes != null && <span className="ml-1.5 font-normal text-gray-400">({section.minutes} min)</span>}
                 </h3>
                 {section.hint && <p className="mt-0.5 text-xs text-gray-500">{section.hint}</p>}
@@ -172,6 +219,30 @@ export default function MeetingsTab({ staff, isManager, view, onViewChange, onOp
         </>
       )}
     </div>
+  );
+}
+
+/** The agenda at a glance, straight from the sections, with running total. */
+function RunSheet({ sections, numberByKey }) {
+  const timed = sections.filter((s) => numberByKey[s.key] != null);
+  const total = timed.reduce((sum, s) => sum + (s.minutes || 0), 0);
+  const jump = (key) => document.getElementById(`agenda-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return (
+    <nav aria-label="Agenda" className="rounded-xl border border-gray-200 bg-white p-4">
+      <div className="mb-2 flex items-baseline justify-between">
+        <h3 className="text-sm font-semibold text-gray-900">Agenda</h3>
+        {total > 0 && <span className="text-xs tabular-nums text-gray-500">{total} min</span>}
+      </div>
+      <ol className="divide-y divide-gray-100">
+        {timed.map((s) => (
+          <li key={s.key} className="flex items-baseline gap-2 py-1 text-sm">
+            <span className="w-5 shrink-0 tabular-nums text-gray-400">{numberByKey[s.key]}</span>
+            <button onClick={() => jump(s.key)} className="min-w-0 flex-1 text-left text-gray-800 hover:text-emerald-700 hover:underline">{s.title}</button>
+            {s.minutes != null && <span className="shrink-0 text-xs tabular-nums text-gray-500">{s.minutes} min</span>}
+          </li>
+        ))}
+      </ol>
+    </nav>
   );
 }
 
@@ -317,7 +388,7 @@ function ReadOnlyEntries({ title, items, nameById }) {
             <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-gray-300" />
             <div className="min-w-0 flex-1">
               <span className="whitespace-pre-wrap text-gray-800">{renderFormatted(item.body)}</span>
-              <span className="ml-2 text-[11px] text-gray-400">— {nameById[item.staff_id] || 'Someone'}</span>
+              {item.staff_id && <span className="ml-2 text-[11px] text-gray-400">— {nameById[item.staff_id] || 'Someone'}</span>}
             </div>
           </li>
         ))}
@@ -401,7 +472,7 @@ function ItemList({ sectionKey, ctx, placeholder = 'Add yours…' }) {
               <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-gray-300" />
               <div className="min-w-0 flex-1">
                 <span className="whitespace-pre-wrap text-gray-800">{renderFormatted(item.body)}</span>
-                <span className="ml-2 text-[11px] text-gray-400">— {nameById[item.staff_id] || 'Someone'}</span>
+                {item.staff_id && <span className="ml-2 text-[11px] text-gray-400">— {nameById[item.staff_id] || 'Someone'}</span>}
               </div>
               {(isManager || item.staff_id === staff?.id) && (
                 <button onClick={() => mtg.removeItem(item.id)} title="Remove" className="shrink-0 text-gray-400 opacity-0 hover:text-red-600 group-hover:opacity-100 focus:opacity-100">

@@ -3,6 +3,7 @@ import { GripVertical, ArrowUp, ArrowDown, Pencil, Trash2, Plus, X } from 'lucid
 import { SECTION_KINDS, meetingCadence } from '../utils/meetingAgendas.js';
 import { useTargets, groupTargetsByMetric } from '../utils/useTargets.js';
 import { renderFormatted } from '../utils/richText.js';
+import BlockEditor, { cleanBlockConfig } from './BlockEditor.jsx';
 import { ROLLOVER_KEY, DEFAULT_ROLLOVER_TARGET } from './ScorecardReview.jsx';
 
 const kindLabel = (kind) => SECTION_KINDS.find((k) => k.kind === kind)?.label || kind;
@@ -13,13 +14,14 @@ const iconBtn = 'rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gra
 /**
  * Build mode for a meeting agenda (managers only): drag or arrow to reorder,
  * edit a section's title / hint / minutes (plus its sub-lists, or which
- * metrics a 30-day scorecard shows), remove it, or add a new one. Everything
+ * metrics a 30-day scorecard shows, or everything in a custom block — see
+ * BlockEditor), remove it, or add a new one. Everything
  * here applies from the current meeting on — earlier ones keep the agenda
  * they had (see useMeetingSections).
  */
 export default function AgendaBuilder({ label, type, agenda, staff }) {
   const sections = agenda.current;
-  const period = { monthly: 'month', yearly: 'year' }[meetingCadence(type)] || 'week';
+  const period = { monthly: 'month', quarterly: 'quarter', yearly: 'year' }[meetingCadence(type)] || 'week';
   const [editingId, setEditingId] = useState(null);
   const [dragId, setDragId]       = useState(null);
   const [overId, setOverId]       = useState(null);
@@ -72,6 +74,7 @@ export default function AgendaBuilder({ label, type, agenda, staff }) {
             {editingId === s.id ? (
               <SectionForm
                 initial={s}
+                type={type}
                 staff={staff}
                 submitLabel="Save"
                 onCancel={() => setEditingId(null)}
@@ -127,6 +130,7 @@ function AddSection({ type, sections, agenda, staff }) {
       <SectionForm
         initial={{ title: '', hint: '', minutes: null, kind: 'items' }}
         kinds={kinds}
+        type={type}
         staff={staff}
         submitLabel="Add section"
         onCancel={() => setOpen(false)}
@@ -137,13 +141,14 @@ function AddSection({ type, sections, agenda, staff }) {
 }
 
 /** Title / type (new sections only) / minutes / hint / per-kind settings. */
-function SectionForm({ initial, kinds, staff, submitLabel, onSubmit, onCancel }) {
+function SectionForm({ initial, kinds, type, staff, submitLabel, onSubmit, onCancel }) {
   const [title, setTitle]     = useState(initial.title || '');
   const [hint, setHint]       = useState(initial.hint || '');
   const [minutes, setMinutes] = useState(initial.minutes ?? '');
   const [kind, setKind]       = useState(initial.kind);
   const [config, setConfig]   = useState(initial.config || {});
   const [saving, setSaving]   = useState(false);
+  const quarterly = meetingCadence(type) === 'quarterly';
 
   const submit = async (e) => {
     e.preventDefault();
@@ -151,7 +156,8 @@ function SectionForm({ initial, kinds, staff, submitLabel, onSubmit, onCancel })
     setSaving(true);
     const m = String(minutes).trim() === '' ? null : Math.max(0, Math.min(240, parseInt(minutes, 10) || 0));
     const lists = (config.lists || []).filter((l) => l.title.trim()).map((l) => ({ ...l, title: l.title.trim() }));
-    const saved = config.lists ? { ...config, lists } : config;
+    const withLists = config.lists ? { ...config, lists } : config;
+    const saved = kind === 'planning_block' ? cleanBlockConfig(withLists) : withLists;
     await onSubmit({ title: title.trim(), hint: hint.trim(), minutes: m, kind, config: saved });
     setSaving(false);
   };
@@ -168,16 +174,9 @@ function SectionForm({ initial, kinds, staff, submitLabel, onSubmit, onCancel })
         </select>
       )}
       <textarea value={hint} onChange={(e) => setHint(e.target.value)} placeholder="Guidance shown under the title (optional)" aria-label="Hint" rows={2} className={input} />
-      {(kind === 'items' || kind === 'planning_block') && <ListsEditor config={config} onChange={setConfig} />}
-      {kind === 'planning_block' && (
-        <label className="flex items-center gap-2 text-xs text-gray-700">
-          <input
-            type="checkbox"
-            checked={!!config.todos}
-            onChange={(e) => setConfig({ ...config, todos: e.target.checked ? (config.todos || { label: 'Add task' }) : undefined })}
-          />
-          Tasks list in this block (they land on each assignee's Home checklist)
-        </label>
+      {kind === 'planning_block' && <BlockEditor config={config} onChange={setConfig} quarterly={quarterly} />}
+      {(kind === 'items' || kind === 'planning_block') && (
+        <ListsEditor config={config} onChange={setConfig} block={kind === 'planning_block'} carry={kind === 'planning_block' && quarterly} />
       )}
       {kind === 'scorecard_30' && <ScorecardSettings staff={staff} config={config} onChange={setConfig} />}
       <div className="flex gap-2">
@@ -191,7 +190,7 @@ function SectionForm({ initial, kinds, staff, submitLabel, onSubmit, onCancel })
 }
 
 /** Split a list section into titled sub-lists. Keys stay put when renamed. */
-function ListsEditor({ config, onChange }) {
+function ListsEditor({ config, onChange, block, carry }) {
   const lists = config.lists || [];
   const set = (next) => onChange({ ...config, lists: next });
   const swap = (i, j) => {
@@ -203,7 +202,7 @@ function ListsEditor({ config, onChange }) {
   return (
     <fieldset className="space-y-1.5 rounded-lg border border-gray-200 p-2.5">
       <legend className="px-1 text-xs font-medium text-gray-600">Sub-lists</legend>
-      {lists.length === 0 && <p className="text-xs text-gray-500">None: everyone adds to one list.</p>}
+      {lists.length === 0 && <p className="text-xs text-gray-500">{block ? 'None.' : 'None: everyone adds to one list.'}</p>}
       {lists.map((l, i) => (
         <div key={l.key} className="flex items-center gap-1">
           <input
@@ -213,6 +212,12 @@ function ListsEditor({ config, onChange }) {
             aria-label={`Sub-list ${i + 1} title`}
             className={input}
           />
+          {carry && (
+            <label className="flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-gray-600" title="Offer to start from last quarter's entries">
+              <input type="checkbox" checked={!!l.carry} onChange={(e) => set(lists.map((x) => (x.key === l.key ? { ...x, carry: e.target.checked } : x)))} />
+              Carry over
+            </label>
+          )}
           <button type="button" onClick={() => swap(i, i - 1)} disabled={i === 0} title="Move up" className={iconBtn}><ArrowUp className="h-3.5 w-3.5" /></button>
           <button type="button" onClick={() => swap(i, i + 1)} disabled={i === lists.length - 1} title="Move down" className={iconBtn}><ArrowDown className="h-3.5 w-3.5" /></button>
           <button type="button" onClick={() => set(lists.filter((x) => x.key !== l.key))} title="Remove sub-list" className={`${iconBtn} hover:text-red-600`}><X className="h-3.5 w-3.5" /></button>

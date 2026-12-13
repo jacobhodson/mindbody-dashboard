@@ -1,14 +1,16 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Plus, Trash2, ExternalLink } from 'lucide-react';
+import { Plus, Trash2, ExternalLink, CopyPlus } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { ROCK_STATUSES, ROCK_PRIORITIES } from '../utils/rocks.js';
+import { supabase } from '../lib/supabaseClient.js';
 import { canEditRock } from '../utils/useRocks.js';
+import YearCalendar from './YearCalendar.jsx';
 import LinkedTaskList, { TaskForm } from './LinkedTaskList.jsx';
 
 /**
- * One block of the annual planning day (meeting_sections kind
- * 'planning_block'). Everything is driven by section.config — see
- * 20261127000000_annual_planning.sql — and renders in this order:
+ * One block of the annual planning day or the quarterly meeting
+ * (meeting_sections kind 'planning_block'). Everything is driven by section.config — see
+ * 20261127000000_annual_planning.sql and 20261213000000_quarterly_meeting.sql — and renders in this order:
  *   prompts  read-only discussion prompts
  *   tables   editable grids (useMeetingTables); fixed rows come from config,
  *            with optional default values, and add_rows lets people add more
@@ -19,6 +21,7 @@ import LinkedTaskList, { TaskForm } from './LinkedTaskList.jsx';
  */
 export default function PlanningBlock({ section, ctx, tables, renderList, onOpenRocks }) {
   const cfg = section.config || {};
+  const previousId = ctx.mtg.pastMeetings[0]?.id;
   return (
     <div className="space-y-4">
       {cfg.goal && <p className="text-sm text-gray-700">{cfg.goal}</p>}
@@ -43,6 +46,7 @@ export default function PlanningBlock({ section, ctx, tables, renderList, onOpen
           sectionKey={`${section.key}:${t.key}`}
           tables={tables}
           staffList={ctx.staffList}
+          previousId={previousId}
         />
       ))}
 
@@ -51,6 +55,9 @@ export default function PlanningBlock({ section, ctx, tables, renderList, onOpen
           {cfg.lists.map((l) => (
             <div key={l.key} className="rounded-lg border border-gray-200 bg-gray-50/60 p-3">
               <h4 className="mb-1.5 text-xs font-semibold text-gray-700">{l.title}</h4>
+              {l.carry && previousId && !ctx.mtg.items.some((i) => i.section === `${section.key}:${l.key}`) && (
+                <CopyPrevious onCopy={() => ctx.mtg.copyItems(previousId, `${section.key}:${l.key}`)} />
+              )}
               {renderList(`${section.key}:${l.key}`)}
             </div>
           ))}
@@ -69,16 +76,37 @@ export default function PlanningBlock({ section, ctx, tables, renderList, onOpen
 const GROUP_OWNERS = ['Founders', 'GM', 'Lead Coaches', 'Team', 'Facilitator'];
 const cellInput = 'w-full min-w-[6rem] rounded-md border border-transparent bg-transparent px-1.5 py-1 text-sm text-gray-900 hover:border-gray-200 focus:border-emerald-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400';
 
-function PlanningTable({ table, sectionKey, tables, staffList }) {
+/** Offered on an empty table/list marked `carry`: start from last meeting's. */
+function CopyPrevious({ onCopy }) {
+  const [state, setState] = useState('idle');
+  const copy = async () => {
+    setState('busy');
+    const count = await onCopy();
+    setState(count === 0 ? 'none' : 'idle');
+  };
+  if (state === 'none') return <p className="mb-1.5 text-xs text-gray-500">The last meeting had no entries here.</p>;
+  return (
+    <button onClick={copy} disabled={state === 'busy'} className="mb-1.5 flex items-center gap-1 rounded-lg border border-dashed border-gray-300 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:border-emerald-400 disabled:opacity-50">
+      <CopyPlus className="h-3.5 w-3.5" /> {state === 'busy' ? 'Copying…' : 'Start from last meeting’s entries'}
+    </button>
+  );
+}
+
+function PlanningTable({ table, sectionKey, tables, staffList, previousId }) {
   const saved = tables.rows.filter((r) => r.section === sectionKey);
   const byKey = Object.fromEntries(saved.map((r) => [r.row_key, r]));
-  const fixed = (table.rows || []).map((row, i) => ({
-    key: `r${i}`, sort: i, label: row.label, defaults: row.values || {}, saved: byKey[`r${i}`], fixed: true,
-  }));
+  const fixed = (table.rows || []).map((row, i) => {
+    const key = row.key || `r${i}`;
+    return { key, sort: i, label: row.label, defaults: row.values || {}, saved: byKey[key], fixed: true };
+  });
+  // Everything else people added — plus anything typed into a fixed row that
+  // has since been taken off the agenda, so no entry silently disappears.
+  const fixedKeys = new Set(fixed.map((r) => r.key));
+  const isAdded = (r) => /^[0-9a-f]{8}-/.test(r.row_key);
   const added = saved
-    .filter((r) => !/^r\d+$/.test(r.row_key))
+    .filter((r) => !fixedKeys.has(r.row_key) && (isAdded(r) || Object.values(r.cells || {}).some((v) => v)))
     .sort((a, b) => a.sort_order - b.sort_order)
-    .map((r) => ({ key: r.row_key, sort: r.sort_order, defaults: {}, saved: r, fixed: false }));
+    .map((r) => ({ key: r.row_key, sort: r.sort_order, defaults: isAdded(r) ? {} : { [table.columns[0]?.key]: '(removed row)' }, saved: r, fixed: false }));
   const rows = [...fixed, ...added];
   const listId = `owners-${sectionKey}`;
   const owners = useMemo(() => [...GROUP_OWNERS, ...staffList.map((s) => s.full_name)], [staffList]);
@@ -86,6 +114,16 @@ function PlanningTable({ table, sectionKey, tables, staffList }) {
   return (
     <div>
       {table.title && <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500">{table.title}</h4>}
+      {table.hint && <p className="mb-1.5 text-xs text-gray-500">{table.hint}</p>}
+      {table.carry && previousId && saved.length === 0 && <CopyPrevious onCopy={() => tables.copyRows(previousId, sectionKey)} />}
+      {table.view === 'calendar' && (
+        <YearCalendar
+          year={Number(table.year)}
+          types={table.columns.find((c) => c.key === 'type')?.options || []}
+          entries={rows.map((r) => ({ key: r.key, ...r.defaults, ...r.saved?.cells }))}
+        />
+      )}
+      <Collapsible when={table.view === 'calendar'} label={`Edit calendar entries (${rows.length})`}>
       <datalist id={listId}>{owners.map((o) => <option key={o} value={o} />)}</datalist>
       <div className="overflow-x-auto rounded-lg border border-gray-200">
         <table className="w-full text-sm">
@@ -144,7 +182,19 @@ function PlanningTable({ table, sectionKey, tables, staffList }) {
           <Plus className="h-3.5 w-3.5" /> Add row
         </button>
       )}
+      </Collapsible>
     </div>
+  );
+}
+
+/** Tuck a table behind a disclosure when it's only the data for a picture. */
+function Collapsible({ when, label, children }) {
+  if (!when) return children;
+  return (
+    <details className="mt-2">
+      <summary className="cursor-pointer text-xs font-medium text-emerald-700">{label}</summary>
+      <div className="mt-2">{children}</div>
+    </details>
   );
 }
 
@@ -204,11 +254,25 @@ const smallInput = 'rounded-md border border-gray-300 bg-gray-50 px-2 py-1 text-
 
 function PlanningRocks({ section, ctx, onOpenRocks }) {
   const { meeting, staff, isManager, staffList, rocksApi } = ctx;
-  const due = section.config.rocks.due || '';
+  const cfg = section.config.rocks;
+  // No fixed date = the end of the quarter being planned.
+  const due = cfg.due || ctx.nextPeriodEnd || '';
+  const priorities = usePlanPriorities(cfg.details ? due.slice(0, 4) : null);
   const mine = rocksApi.rocks.filter((r) => r.meeting_id === meeting.id);
   const [title, setTitle]   = useState('');
   const [owner, setOwner]   = useState('');
   const [busy, setBusy]     = useState(false);
+
+  // 'Title | Owner' lines from build mode, minus any that are already rocks.
+  const existing = new Set(rocksApi.rocks.map((r) => r.title.trim().toLowerCase()));
+  const suggestions = (cfg.suggestions || [])
+    .map((s) => { const [t, o] = s.split('|').map((x) => x.trim()); return { title: t, owner: o }; })
+    .filter((s) => s.title && !existing.has(s.title.toLowerCase()));
+  const pick = (s) => {
+    setTitle(s.title);
+    const match = s.owner && staffList.find((p) => p.full_name.toLowerCase().startsWith(s.owner.toLowerCase()));
+    setOwner(match?.id || '');
+  };
 
   const add = async (e) => {
     e.preventDefault();
@@ -231,6 +295,8 @@ function PlanningRocks({ section, ctx, onOpenRocks }) {
               <tr className="text-left text-[11px] uppercase tracking-wide text-gray-500">
                 <th className="pb-2 font-medium">Rock</th>
                 <th className="pb-2 font-medium">Owner</th>
+                {cfg.details && <th className="pb-2 font-medium">Linked priority</th>}
+                {cfg.details && <th className="pb-2 font-medium">Measure of done</th>}
                 <th className="pb-2 font-medium">Due</th>
                 <th className="pb-2 font-medium">Priority</th>
                 <th className="pb-2 font-medium">Status</th>
@@ -253,6 +319,17 @@ function PlanningRocks({ section, ctx, onOpenRocks }) {
                         {staffList.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}
                       </select>
                     </td>
+                    {cfg.details && ['linked_priority', 'measure_of_done'].map((field) => (
+                      <td key={field} className="py-1.5 pr-2">
+                        <RockText
+                          value={rock[field] || ''}
+                          disabled={!editable}
+                          list={field === 'linked_priority' ? 'plan-priorities' : undefined}
+                          label={`${field === 'linked_priority' ? 'Linked priority' : 'Measure of done'} for ${rock.title}`}
+                          onSave={(v) => update({ [field]: v.trim() || null })}
+                        />
+                      </td>
+                    ))}
                     <td className="py-1.5 pr-2">
                       <input type="date" disabled={!editable} value={rock.due_date || ''} onChange={(e) => update({ due_date: e.target.value || null })} aria-label={`Due date for ${rock.title}`} className={smallInput} />
                     </td>
@@ -275,6 +352,19 @@ function PlanningRocks({ section, ctx, onOpenRocks }) {
         </div>
       )}
       {mine.length === 0 && <p className="text-xs text-gray-500">No rocks set yet.</p>}
+      <datalist id="plan-priorities">{priorities.map((p) => <option key={p} value={p} />)}</datalist>
+      {isManager && suggestions.length > 0 && (
+        <div className="mt-2">
+          <p className="mb-1 text-[11px] text-gray-400">From the agenda — click to fill in, then add:</p>
+          <div className="flex flex-wrap gap-1.5">
+            {suggestions.map((s) => (
+              <button key={s.title} onClick={() => pick(s)} className="rounded-full border border-dashed border-gray-300 px-2.5 py-0.5 text-left text-xs text-gray-600 hover:border-emerald-400 hover:text-emerald-700">
+                + {s.title}{s.owner && ` (${s.owner})`}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {isManager && (
         <form onSubmit={add} className="mt-2 flex flex-wrap items-center gap-2">
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="New rock…" aria-label="New rock title" className={`${smallInput} min-w-[14rem] flex-1 py-1.5 text-sm`} />
@@ -295,6 +385,39 @@ function PlanningRocks({ section, ctx, onOpenRocks }) {
       )}
     </div>
   );
+}
+
+/** A rock's short text field — saves when you leave it. */
+function RockText({ value, disabled, list, label, onSave }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <input
+      value={draft}
+      disabled={disabled}
+      list={list}
+      aria-label={label}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => { if (draft !== value) onSave(draft); }}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+      className={`${smallInput} w-full min-w-[9rem]`}
+    />
+  );
+}
+
+/** The priorities set on that year's planning day, to pick from. */
+function usePlanPriorities(year) {
+  const [list, setList] = useState([]);
+  useEffect(() => {
+    if (!year) { setList([]); return undefined; }
+    let cancelled = false;
+    supabase.from('meeting_table_rows').select('cells, meetings!inner(meeting_type, meeting_date)')
+      .eq('section', 'priorities:priorities').eq('meetings.meeting_type', 'planning').eq('meetings.meeting_date', `${year}-01-01`)
+      .order('sort_order')
+      .then(({ data }) => { if (!cancelled) setList((data || []).map((r) => r.cells?.priority).filter(Boolean)); });
+    return () => { cancelled = true; };
+  }, [year]);
+  return list;
 }
 
 // ── Tasks ──────────────────────────────────────────────────────────────────

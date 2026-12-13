@@ -4,8 +4,8 @@ import { periodStartFor } from './periods.js';
 import { meetingCadence } from './meetingAgendas.js';
 
 /**
- * One meeting of a given type ('team' | 'leadership' | 'monthly'), keyed by
- * that week's Monday or that month's 1st. The current (or a future) meeting
+ * One meeting of a given type (see MEETING_TYPES), keyed by
+ * the first day of its period (that week's Monday, the quarter's 1st…). The current (or a future) meeting
  * is created the first time anyone opens it — replacing Notion's weekly auto-created page —
  * so there's no cron job. Past periods that never had a meeting stay empty.
  *
@@ -86,6 +86,23 @@ export function useMeeting(type, meetingDate) {
     return data;
   }, [meeting]);
 
+  /** Copy one list's entries from an earlier meeting. Returns how many. */
+  const copyItems = useCallback(async (fromMeetingId, section) => {
+    if (!meeting) return null;
+    const { data: source, error: readErr } = await supabase
+      .from('meeting_items').select('body').eq('meeting_id', fromMeetingId).eq('section', section).order('created_at');
+    if (readErr) { setError(readErr.message); return null; }
+    // One insert would stamp every row with the same created_at and lose the
+    // order, so space them out.
+    const now = Date.now();
+    if (!source.length) return 0;
+    const { data, error: err } = await supabase.from('meeting_items')
+      .insert(source.map((s, i) => ({ meeting_id: meeting.id, section, body: s.body, created_at: new Date(now + i).toISOString() }))).select();
+    if (err) { setError(err.message); return null; }
+    setItems((prev) => [...prev, ...data.sort((a, b) => a.created_at.localeCompare(b.created_at))]);
+    return data.length;
+  }, [meeting]);
+
   const removeItem = useCallback(async (id) => {
     const { error: err } = await supabase.from('meeting_items').delete().eq('id', id);
     if (err) { setError(err.message); return; }
@@ -103,7 +120,7 @@ export function useMeeting(type, meetingDate) {
     setRatings((prev) => [...prev.filter((r) => r.staff_id !== staffId), data]);
   }, [meeting]);
 
-  return { meeting, items, ratings, pastMeetings, loading, error, updateMeeting, addItem, removeItem, saveRating, reload: load };
+  return { meeting, items, ratings, pastMeetings, loading, error, updateMeeting, addItem, copyItems, removeItem, saveRating, reload: load };
 }
 
 /** Entries in `section` of an earlier meeting — what was carried from it. */

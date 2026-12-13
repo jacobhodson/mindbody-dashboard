@@ -1,3 +1,9 @@
+import { addQuarters, endOfQuarter, format, parseISO } from 'date-fns';
+import { periodStartFor } from './periods.js';
+
+// Who can see each type, and whether it's open, is in meeting_type_settings
+// (useMeetingAccess.js); `closable` ones can be put away between meetings.
+//
 // The meeting agendas: the two weekly ones mirror the Notion templates they
 // replace (MONDAY TEAM MEETING and Leadership Huddle), and the monthly one is
 // the Same-Page Meeting template. `cadence` (default weekly) sets how often a
@@ -19,8 +25,9 @@
 //   rating      — 1–10 rating + one improvement
 //   reds        — the live Group Training Red's List, contactable in place
 //   carry       — items to carry over; the previous meeting's show here too
-//   planning_block — one block of the annual planning day: prompts, editable
-//                 tables, lists, scoped tasks and/or rocks (see PlanningBlock.jsx)
+//   planning_block — one block of a planning day or quarterly meeting: prompts,
+//                 editable tables, lists, scoped tasks and/or rocks (see
+//                 PlanningBlock.jsx; its build-mode editor is BlockEditor.jsx)
 
 export const MEETING_TYPES = {
   team: {
@@ -52,7 +59,6 @@ export const MEETING_TYPES = {
   },
   leadership: {
     label: 'Leadership Huddle',
-    managerOnly: true,
     sections: [
       { key: 'checkin', title: 'Segue / Check-in', minutes: 2, kind: 'items',
         hint: 'Quick personal + business beat. Full wins live in the Team Meeting.' },
@@ -74,7 +80,7 @@ export const MEETING_TYPES = {
   },
   monthly: {
     label: 'Monthly Same-Page',
-    managerOnly: true,
+    closable: true,
     cadence: 'monthly',
     sections: [
       { key: 'scorecard', title: '30-Day Scorecard Review', kind: 'scorecard_30',
@@ -112,12 +118,21 @@ export const MEETING_TYPES = {
         hint: "These show again on next month's meeting." },
     ],
   },
+  // Keyed by the first day of the quarter being reviewed; it also plans the
+  // next one. Agenda lives only in meeting_sections — see
+  // 20261213000000_quarterly_meeting.sql.
+  quarterly: {
+    label: 'Quarterly',
+    closable: true,
+    cadence: 'quarterly',
+    sections: [],
+  },
   // The annual planning day, keyed by 1 January of the year being planned.
   // Its agenda (from the 2027 Planning Day template) lives only in
   // meeting_sections — see 20261127000000_annual_planning.sql.
   planning: {
     label: 'Planning',
-    managerOnly: true,
+    closable: true,
     cadence: 'yearly',
     sections: [],
   },
@@ -131,6 +146,37 @@ export const meetingCadence = (type) => MEETING_TYPES[type]?.cadence || 'weekly'
  */
 export function planYear(offset = 0, now = new Date()) {
   return now.getFullYear() + (now.getMonth() >= 6 ? 1 : 0) + offset;
+}
+
+/**
+ * The start of the period build-mode changes apply from. For a planning day
+ * that's the plan currently being made, not the calendar year.
+ */
+export const editPeriodStart = (type) => (meetingCadence(type) === 'yearly'
+  ? `${planYear()}-01-01`
+  : periodStartFor(meetingCadence(type)));
+
+export const quarterLabel = (date) => format(date, "'Q'Q yyyy");
+
+/** What the {placeholders} in a quarterly agenda stand for, by meeting date. */
+export function quarterTokens(meetingDate) {
+  const start = parseISO(meetingDate);
+  const next = addQuarters(start, 1);
+  return {
+    'this quarter':     quarterLabel(start),
+    'next quarter':     quarterLabel(next),
+    'next quarter end': format(endOfQuarter(next), 'd MMM yyyy'),
+    'plan year':        format(next, 'yyyy'),
+  };
+}
+
+/** Replace {placeholders} in every string of `value` (string, array, object). */
+export function fillTokens(value, tokens) {
+  if (!tokens || value == null) return value;
+  if (typeof value === 'string') return value.replace(/\{([^{}]+)\}/g, (all, name) => tokens[name.trim().toLowerCase()] ?? all);
+  if (Array.isArray(value)) return value.map((v) => fillTokens(v, tokens));
+  if (typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fillTokens(v, tokens)]));
+  return value;
 }
 
 // Section types a manager can add in build mode. `once` = only one per
@@ -148,7 +194,7 @@ export const SECTION_KINDS = [
   { kind: 'reds',        label: "Red's List (Group Training)", once: true, types: ['team'] },
   { kind: 'cascade_in',  label: 'Cascade from Leadership',   once: true, types: ['team'] },
   { kind: 'cascade_out', label: 'Cascading message',         once: true, types: ['leadership'] },
-  { kind: 'planning_block', label: 'Planning block — lists + tasks', once: false, types: ['planning'] },
+  { kind: 'planning_block', label: 'Custom block — notes, tables, lists, rocks, tasks', once: false, types: ['planning', 'quarterly'] },
 ];
 
 export const CASCADE_SECTIONS = [
