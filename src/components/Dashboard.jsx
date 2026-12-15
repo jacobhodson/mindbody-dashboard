@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback, useRef } from 'react';
 import { format, isToday } from 'date-fns';
-import { RefreshCw, ArrowLeft, Home as HomeIcon, Activity, DollarSign, Users2, Users, Dumbbell, LogOut, BarChart3, Menu, Contact, Mountain, CalendarCheck, BookOpen, Plane, TrendingUp, Trophy, ClipboardList, Settings as SettingsIcon } from 'lucide-react';
+import { RefreshCw, ArrowLeft, Home as HomeIcon, Activity, DollarSign, Users2, Users, Dumbbell, LogOut, BarChart3, Menu, Contact, Mountain, CalendarCheck, BookOpen, Plane, TrendingUp, Trophy, ClipboardList, Megaphone, Settings as SettingsIcon } from 'lucide-react';
 import Sidebar             from './Sidebar.jsx';
 import Home                from './Home.jsx';
 import AiAssistant         from './AiAssistant.jsx';
@@ -20,6 +20,7 @@ import ClientsList         from './ClientsList.jsx';
 import ClientDetail        from './ClientDetail.jsx';
 import TeamTab             from './TeamTab.jsx';
 import RocksTab            from './RocksTab.jsx';
+import MarketingTab        from './marketing/MarketingTab.jsx';
 import MeetingsTab         from './MeetingsTab.jsx';
 import PlaybookTab         from './playbook/PlaybookTab.jsx';
 import HRTab               from './hr/HRTab.jsx';
@@ -53,6 +54,7 @@ const TABS = [
   { key: 'acquisition',       label: 'Acquisition',       Icon: TrendingUp,    group: 'Business' },
   { key: 'team',              label: 'Team',              Icon: Users,         group: 'Business', managerOnly: true, lockedManagerOnly: true },
   { key: 'rocks',             label: 'Rocks',             Icon: Mountain,      group: 'Business' },
+  { key: 'marketing',         label: 'Marketing',         Icon: Megaphone,     group: 'Business' },
   { key: 'meetings',          label: 'Meetings',          Icon: CalendarCheck, group: 'Business' },
   { key: 'hr',                label: 'HR',                Icon: Plane,         group: 'Business' },
   { key: 'admin',             label: 'Admin',             Icon: ClipboardList, group: 'Business' },
@@ -115,6 +117,10 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
   const [openRockId, setOpenRockId] = useState(null);
   const openRock = useCallback((id) => goTo({ tab: 'rocks', rockId: id || null }), [goTo]);
 
+  // Which campaign's page is open on the Marketing calendar (lifted for notifications and Back).
+  const [openCampaignId, setOpenCampaignId] = useState(null);
+  const openCampaign = useCallback((id) => goTo({ tab: 'marketing', campaignId: id || null }), [goTo]);
+
   // Team tab: null = gallery, 'team' = whole-team page, or a staff id (their profile).
   const [openTeamId, setOpenTeamId] = useState(null);
   const [teamMode, setTeamMode] = useState(DEFAULT_TEAM_MODE);
@@ -127,12 +133,13 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
   // list, a "How to" guide…) goes through goTo(), which remembers where you
   // were; the header's Back button returns there. Picking something from the
   // sidebar is a fresh start and clears it.
-  const here = { tab, clientId: selectedClientMindbodyId, pageId: playbookPageId, rockId: openRockId, teamId: openTeamId, teamMode, meetingView };
+  const here = { tab, clientId: selectedClientMindbodyId, pageId: playbookPageId, rockId: openRockId, campaignId: openCampaignId, teamId: openTeamId, teamMode, meetingView };
   hereRef.current = here;
   applyRef.current = (loc) => {
     setSelectedClientMindbodyId(loc.clientId);
     setPlaybookPageId(loc.pageId);
     setOpenRockId(loc.rockId);
+    setOpenCampaignId(loc.campaignId ?? null);
     setOpenTeamId(loc.teamId);
     setTeamMode(loc.teamMode);
     setMeetingView(loc.meetingView);
@@ -143,6 +150,7 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
     if (loc.tab === 'meetings') return MEETING_TYPES[loc.meetingView.type]?.label || 'Meetings';
     if (loc.tab === 'clients' && loc.clientId) return 'client profile';
     if (loc.tab === 'rocks' && loc.rockId) return 'rock';
+    if (loc.tab === 'marketing' && loc.campaignId) return 'campaign';
     if (loc.tab === 'team' && loc.teamId) return loc.teamId === 'team' ? 'Whole team' : 'team profile';
     if (loc.tab === 'playbook' && loc.pageId) return playbook.pages.find((p) => p.id === loc.pageId)?.title || 'Playbook';
     return TABS.find((t) => t.key === loc.tab)?.label || 'previous page';
@@ -239,7 +247,11 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
             {user && (
               <NotificationBell
                 staff={staff} isManager={isManager}
-                onNavigate={(key, linkId) => { if (key === 'rocks' && linkId) openRock(linkId); else goTo({ tab: key }); }}
+                onNavigate={(key, linkId) => {
+                  if (key === 'rocks' && linkId) openRock(linkId);
+                  else if (key === 'marketing' && linkId) openCampaign(linkId);
+                  else goTo({ tab: key });
+                }}
               />
             )}
             <button
@@ -270,6 +282,7 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
           activeTab={tab}
           onSelect={(key) => {
             if (key === 'rocks') setOpenRockId(null);
+            if (key === 'marketing') setOpenCampaignId(null);
             if (key === 'team') { setOpenTeamId(null); setTeamMode(DEFAULT_TEAM_MODE); }
             if (key === 'meetings') setMeetingView(DEFAULT_MEETING_VIEW);
             setTrail([]);
@@ -426,6 +439,17 @@ export default function Dashboard({ data, loading, errors, lastRefresh, onRefres
 
         {/* ─ Rocks ─ */}
         {tab === 'rocks' && <RocksTab staff={staff} isManager={isManager} openRockId={openRockId} onOpenRockChange={setOpenRockId} />}
+
+        {/* ─ Marketing calendar ─ */}
+        {tab === 'marketing' && (
+          <MarketingTab
+            staff={staff}
+            isManager={isManager}
+            openCampaignId={openCampaignId}
+            onOpenCampaignChange={setOpenCampaignId}
+            onOpenRock={openRock}
+          />
+        )}
 
         {/* ─ Meetings ─ */}
         {tab === 'meetings' && (

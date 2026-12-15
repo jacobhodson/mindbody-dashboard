@@ -7,7 +7,7 @@ import { supabase } from '../lib/supabaseClient.js';
  * rock_id or meeting_id. Because they're normal tasks, the assignee also sees
  * them in their Home checklist, and ticking either place is the same row.
  *
- * `column` is 'rock_id', 'meeting_id' or 'one_on_one_id'; `ids` the
+ * `column` is 'rock_id', 'meeting_id', 'one_on_one_id' or 'campaign_id'; `ids` the
  * rocks/meetings/1-1s to load.
  *
  * Who can do what (mirrors RLS in 20261014000000_rocks_and_meetings.sql):
@@ -63,11 +63,15 @@ export function useLinkedTasks(column, ids, staff, isManager) {
   // "staff edit unassigned rock tasks").
   const canEdit = useCallback((task) => (
     isManager || task.owner_staff_id === staff?.id || task.assigned_staff_id === staff?.id
-    || (!!task.rock_id && !task.assigned_staff_id && !!staff)
+    || ((!!task.rock_id || !!task.campaign_id) && !task.assigned_staff_id && !!staff)
   ), [isManager, staff]);
 
-  // fields: { label, assignee, due_date, rock_id?, meeting_id?, meeting_section?, issue_id?, playbook_page_id? }
-  const addTask = useCallback(async ({ label, assignee, due_date, rock_id, meeting_id, meeting_section, issue_id, playbook_page_id, one_on_one_id }) => {
+  // fields: { label, assignee, due_date, rock_id?, meeting_id?, meeting_section?, issue_id?, playbook_page_id?,
+  //          campaign_id?, campaign_channel?, campaign_anchor? }
+  const addTask = useCallback(async ({
+    label, assignee, due_date, rock_id, meeting_id, meeting_section, issue_id, playbook_page_id, one_on_one_id,
+    campaign_id, campaign_channel, campaign_anchor,
+  }) => {
     if (!staff || !label?.trim() || !due_date) return null;
     const row = {
       key:               `${column}-${staff.id}-${Date.now()}`,
@@ -84,6 +88,8 @@ export function useLinkedTasks(column, ids, staff, isManager) {
       playbook_page_id:  playbook_page_id || null,
       one_on_one_id:     one_on_one_id || null,
     };
+    // Only set when given, so this keeps working for the other linked lists.
+    if (campaign_id) Object.assign(row, { campaign_id, campaign_channel: campaign_channel || null, campaign_anchor: campaign_anchor || null });
     const { data, error: err } = await supabase.from('task_templates').insert(row).select().single();
     if (err) { setError(err.message); return null; }
     setTasks((prev) => [...prev, data]);

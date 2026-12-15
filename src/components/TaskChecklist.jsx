@@ -11,15 +11,16 @@ import { format, parseISO } from 'date-fns';
 import RichTextField from './RichTextField.jsx';
 import AddProgress from './AddProgress.jsx';
 import { useRocks } from '../utils/useRocks.js';
+import { useCampaignTitles } from '../utils/useCampaigns.js';
 import { useTaskNotes } from '../utils/useTaskNotes.js';
 import { TaskNotesToggle, TaskNotesPanel } from './TaskNotes.jsx';
 import { PlaybookChip, PlaybookPicker } from '../utils/playbookLink.jsx';
 
-// Rock tasks, meeting to-dos and 1-1 to-dos (see useLinkedTasks.js) are
+// Rock tasks, campaign deliverables, meeting to-dos and 1-1 to-dos (see useLinkedTasks.js) are
 // edited where they live — the Rocks / Meetings / Team tabs — not with this
 // page's TaskForm, whose personal/team/assigned model would strip their
 // assignment.
-const isLinkedTask = (t) => Boolean(t.rock_id || t.meeting_id || t.one_on_one_id);
+const isLinkedTask = (t) => Boolean(t.rock_id || t.meeting_id || t.one_on_one_id || t.campaign_id);
 
 const CADENCE_TAG = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
 const VIEW_KEY = 'home-task-view';
@@ -545,10 +546,12 @@ export default function TaskChecklist({ user, staff, isManager }) {
 
   const { rocks } = useRocks();
   const rockTitleById = useMemo(() => Object.fromEntries(rocks.map((r) => [r.id, r.title])), [rocks]);
+  const campaignTitleById = useCampaignTitles();
   const linkedIds = useMemo(() => visibleTemplates.filter(isLinkedTask).map((t) => t.id), [visibleTemplates]);
   const taskNotes = useTaskNotes(linkedIds);
   const sourceTagFor = (t) => {
     if (t.rock_id) return `Rock: ${rockTitleById[t.rock_id] || '…'}`;
+    if (t.campaign_id) return `Campaign: ${campaignTitleById[t.campaign_id] || '…'}`;
     if (t.meeting_id) return t.issue_id ? 'Meeting to-do (IDS)' : 'Meeting to-do';
     if (t.one_on_one_id) return '1-1 to-do';
     return null;
